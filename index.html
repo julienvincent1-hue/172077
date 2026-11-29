@@ -209,6 +209,8 @@ window.PA_DATA = (function () {
   const CODE_PROF = 'ATELIER-4B';
   const CODE_EVAL = 'EXAMEN-26';
   const CODE_SUITE = 'SUITE-26';
+  const DEPOT = 'https://script.google.com/macros/s/AKfycbx-I7fN9oQWGZfXrAvl7bETQoZ_79AkmK5l6JPfbzZWwnjfVJ-eiwjxKDlZJ4eCR4xN/exec';
+  const CODES_M = { 3: { 2: 'SUITE-26' }, 5: { 1: 'CAPOT-57', 2: 'VIRAGE-73', 3: 'RALLYE-84' }, 6: { 1: 'PHARE-29', 2: 'SPRINT-91', 3: 'PODIUM-16' } };
   const NIVEAUX = { 1: 'Renforcement', 2: 'Standard', 3: 'Approfondissement' };
 
   const LIENS = [
@@ -1020,7 +1022,7 @@ window.PA_DATA = (function () {
     m6: [`Une campagne en sept étapes : objectif, cible, prospects, canaux, message, planning, indicateurs.`, `Message commercial : une accroche, un bénéfice client, un appel à l'action.`, `Indicateurs : prospects identifiés, contacts réalisés, rendez-vous, propositions commerciales, nouveaux clients.`, `Taux de transformation = nouveaux clients ÷ contacts réalisés × 100. Exemple : 4 ÷ 50 × 100 = 8 %.`, `On ajuste le plan en fonction des résultats.`]
   };
   const REGLAGES = { v: 1, echeance: ECHEANCE, essais: 1, ordre: true, lecture: true, niveau: 0, nivM: {}, evalOuverte: false, palier: 2, seuil: 70, seuilM: { m1: 65, m2: 65 }, aideStandard: false, porte: 3, eleves: {} };
-  return { FICHES, REGLAGES, ECHEANCE, SECRET, CODES, CODE_PROF, CODE_EVAL, CODE_SUITE, NIVEAUX, LIENS, DOCS, MISSIONS, EVAL, BANQUE };
+  return { FICHES, REGLAGES, ECHEANCE, SECRET, CODES, CODE_PROF, CODE_EVAL, CODE_SUITE, DEPOT, CODES_M, NIVEAUX, LIENS, DOCS, MISSIONS, EVAL, BANQUE };
 })();
 
 </script>
@@ -1057,7 +1059,7 @@ window.PA_DATA = (function () {
   const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   function sceau(corps, qui) { let h = graine(D.SECRET + '|' + corps + '|' + qui); let r = ''; for (let i = 0; i < 4; i++) { r += B32[h % 32]; h = Math.floor(h / 32); } return r; }
   function fabriquerCode(action, m, x, qui) { const corps = action + m + x + B32[Math.floor(Math.random() * 32)] + B32[Math.floor(Math.random() * 32)]; return corps + '-' + sceau(corps, qui); }
-  function descCode(action, m, x) { const ou = +m ? 'mission ' + m : 'toutes les missions'; return { R: `Nouvel essai aux exercices, ${ou}`, M: `Ouverture sans attendre, ${ou}`, N: `Niveau ${D.NIVEAUX[x] || x}, ${ou}`, L: `Dispense de lecture en ligne, ${ou}`, P: `Délai supplémentaire de ${x} jour(s)`, A: `Accès aux missions ${m} à 6` }[action] || action; }
+  function descCode(action, m, x) { const ou = +m ? 'mission ' + m : 'toutes les missions'; return { R: `Nouvel essai aux exercices, ${ou}`, M: `Ouverture sans attendre, ${ou}`, N: `Niveau ${D.NIVEAUX[x] || x}, ${ou}`, L: `Dispense de lecture en ligne, ${ou}`, P: `Délai supplémentaire de ${x} jour(s)`, A: `Accès à la mission ${m}` }[action] || action; }
   const ACTS = []; const BYID = {};
   D.MISSIONS.forEach(m => m.acts.forEach(a => { a.m = m.id; ACTS.push(a); BYID[a.id] = a; }));
   const fr = (n, d) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d == null ? 2 : d });
@@ -1108,19 +1110,44 @@ window.PA_DATA = (function () {
     m.acts.forEach(a => { const an = (w.ans || {})[a.id]; if (AUTO.includes(a.type) && an && an.v && !an.disp) { const sc = score(a, an); g += sc.got; t += sc.max; } });
     const pct = t ? Math.round(100 * g / t) : 100; const fini = p.pct === 100;
     const seuil = (REG.seuilM || {})[m.id] != null ? REG.seuilM[m.id] : (REG.seuil || 0);
-    return { fini, pct, seuil, valide: fini && pct >= seuil, essais: ((w.essaiM || {})[m.id]) || 1 };
+    const valideReel = fini && pct >= seuil, garde = !!(w.defi && (w.defi.ok || []).includes(m.id));
+    return { fini, pct, seuil, valide: valideReel || garde, valideReel, essais: ((w.essaiM || {})[m.id]) || 1 };
   }
   function noteMission(m, w) {
     const e = etatMission(m, w); if (!e.fini) return null;
     const niv = (w.nivM || {})[m.id] || w.niveau || 2; let g = 0, t = 0, g1 = 0;
     m.acts.forEach(a => { const an = (w.ans || {})[a.id]; if (AUTO.includes(a.type) && an && an.v && !an.disp) { const sc = score(a, an); g += sc.got; t += sc.max; g1 += an.s1 == null ? sc.got : Math.min(an.s1, sc.max); } });
     if (!t) return { note: null, niv, valide: e.valide, pct: e.pct, essais: e.essais };
-    const part = niv === 3 ? g1 / t : g / t; let note = Math.round(part * 40) / 2; if (niv === 1) note = Math.max(0, note - 2);
-    return { note, niv, valide: e.valide, pct: Math.round(part * 100), essais: e.essais, regle: niv === 3 ? 'niveau approfondissement : premier essai seul compté' : niv === 1 ? 'niveau renforcement : 2 points retirés' : 'niveau standard : notation normale' };
+    const part = niv === 3 ? g1 / t : g / t; let note = Math.round(part * 40) / 2; if (niv === 1) note = Math.max(0, note - 4); if (niv === 3) note = Math.min(20, note + 2);
+    return { note, niv, valide: e.valide, pct: Math.round(part * 100), essais: e.essais, regle: niv === 3 ? 'niveau approfondissement : premier essai seul compté, 2 points ajoutés' : niv === 1 ? 'niveau renforcement : 4 points retirés' : 'niveau standard : notation normale' };
   }
   const bonusAuto = w => D.MISSIONS.filter(m => { const n = noteMission(m, w); return n && n.valide && n.niv === 3; }).length >= 3;
   const noteM = (k, m) => { const man = ((P.grades[k] || {}).mis || {})[m.id]; if (man != null) return man; const n = noteMission(m, P.works[k]); return n ? n.note : null; };
-  const noteGlobale = k => { const xs = D.MISSIONS.map(m => noteM(k, m)); return xs.every(x => x != null) ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 2) / 2 : null; };
+  /* ---------- Barème en points : missions 1 à 4 sur 12 (+2 de bonus), mission 5 sur 3 (5 au niveau supérieur), mission 6 sur 5 ---------- */
+  const TRANCHE = p => p >= 90 ? 0 : p >= 80 ? 1 : p >= 70 ? 2 : p >= 60 ? 3 : 4;
+  const B14 = [12, 10, 8, 6, 4], B5 = { 1: [2, 1.5, 1, 0.5, 0.5], 2: [3, 2.5, 2, 1.5, 1], 3: [5, 4, 3, 2, 1.5] }, B6 = [5, 4, 3, 2, 1];
+  const SOCLE = D.MISSIONS.filter(m => m.n <= 4);
+  function reussite(w, ms, premier) {
+    let g = 0, t = 0; const fini = ms.every(m => progMission(m, w).pct === 100);
+    ms.forEach(m => m.acts.forEach(a => { const an = (w.ans || {})[a.id]; if (AUTO.includes(a.type) && an && an.v && !an.disp) { const sc = score(a, an); t += sc.max; g += premier && an.s1 != null ? Math.min(an.s1, sc.max) : sc.got; } }));
+    return { fini, pct: t ? Math.round(100 * g / t) : 100 };
+  }
+  function pointsDe(w) {
+    const nivW = id => (w.nivM || {})[id] || w.niveau || 2; const r = { p14: null, pct14: null, bonus: 0, defi: '', p5: null, p6: null };
+    if (w.defi) {
+      const dd = reussite(w, SOCLE, true); r.p14 = (w.defi.base || {}).pts || 0; r.pct14 = (w.defi.base || {}).pct; r.defi = 'encours';
+      if (dd.fini) { r.pctDefi = dd.pct; r.p14 = Math.max(r.p14, B14[TRANCHE(dd.pct)]); r.bonus = dd.pct >= 90 ? 2 : 0; r.defi = r.bonus ? 'bonus' : 'sansbonus'; }
+    } else {
+      const haut = SOCLE.every(m => nivW(m.id) === 3), bas = SOCLE.some(m => nivW(m.id) === 1); const g = reussite(w, SOCLE, haut);
+      if (g.fini) { r.pct14 = g.pct; r.p14 = B14[Math.min(4, TRANCHE(g.pct) + (bas ? 1 : 0))]; if (haut && g.pct >= 90) { r.bonus = 2; r.defi = 'bonus'; } }
+    }
+    const m5 = D.MISSIONS[4], m6 = D.MISSIONS[5];
+    if (m5) { const n = nivW(m5.id), g = reussite(w, [m5], n === 3); if (g.fini) { r.p5 = B5[n][TRANCHE(g.pct)]; r.pct5 = g.pct; r.niv5 = n; } }
+    if (m6) { const n = nivW(m6.id), g = reussite(w, [m6], n === 3); if (g.fini) { r.p6 = B6[Math.min(4, TRANCHE(g.pct) + (n === 1 ? 1 : 0))]; r.pct6 = g.pct; } }
+    r.complet = r.p14 != null && r.p5 != null && r.p6 != null; r.acquis = (r.p14 || 0) + r.bonus + (r.p5 || 0) + (r.p6 || 0); r.total = Math.min(20, r.acquis);
+    return r;
+  }
+  const noteGlobale = k => { const p = pointsDe(P.works[k]); return p.complet ? p.total : null; };
   function autoMission(m, w) {
     let g = 0, t = 0;
     m.acts.forEach(a => { const an = (w.ans || {})[a.id]; if (AUTO.includes(a.type) && an && an.v) { const s = score(a, an); g += s.got; t += s.max; } });
@@ -1151,10 +1178,59 @@ window.PA_DATA = (function () {
     clearTimeout(tmr);
     if (now) store.set(kEleve(S.pseudo), S); else tmr = setTimeout(() => store.set(kEleve(S.pseudo), S), 400);
     const r = $('#rappel'); if (r) r.outerHTML = vRappel();
+    planEnvoi();
+  }
+  /* ---------- Dépôt en ligne : envoi automatique au professeur, reprise sur un autre appareil ---------- */
+  const depot = () => window.PA_DEPOT || D.DEPOT || '';
+  const nbFaits = w => Object.keys(w.ans || {}).reduce((t, k) => { const a = w.ans[k] || {}; return t + Math.max(a.n || 0, a.v ? 1 : 0) + (a.fin ? 1 : 0); }, 0) + (w.defi ? 1 : 0) + ((w.ev || {}).rendu ? 1 : 0);
+  const sigEnv = () => S ? nbFaits(S) + '|' + D.MISSIONS.filter(m => etatMission(m, S).valide).length + '|' + ((S.ev || {}).rendu ? 1 : 0) + '|' + (S.codes || []).length : '';
+  const dateCourte = x => new Date(x).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  let tEnv = null, envEnCours = false;
+  async function appelDepot(params, corps) {
+    const u = depot() + (params ? (depot().includes('?') ? '&' : '?') + params + '&t=' + Date.now() : '');
+    const r = await window.fetch(u, corps ? { method: 'POST', body: corps, redirect: 'follow' } : { redirect: 'follow' });
+    return r.json();
+  }
+  function majEtatEnvoi() { const e = $('#etat-envoi'); if (e) e.outerHTML = vEnvoi(); const r = $('#rappel'); if (r) r.outerHTML = vRappel(); }
+  function planEnvoi(delai) { if (!depot() || !S || S.envSig === sigEnv()) return; clearTimeout(tEnv); tEnv = setTimeout(() => envoyer(false), delai == null ? 4000 : delai); }
+  async function envoyer(manuel) {
+    if (!depot() || !S) return; if (envEnCours) { if (manuel) toast(`Envoi déjà en cours…`); return; }
+    envEnCours = true; const pour = S, sig = sigEnv(), o = exportObj(); let err = '';
+    const corps = JSON.stringify({ a: 'depot', pseudo: pour.pseudo, h: pour.mdp, maj: pour.maj || o.exporteLe, nb: nbFaits(pour), data: o });
+    try { const j = await appelDepot('', corps); if (!j || !j.ok) err = (j && j.err) || 'refus'; }
+    catch (e) {
+      try { await window.fetch(depot(), { method: 'POST', mode: 'no-cors', body: corps }); const j = await appelDepot('a=etat&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.mdp)); if (!j || !j.ok || !(j.nb >= nbFaits(pour))) err = (j && j.err) || 'reseau'; }
+      catch (e2) { err = 'reseau'; }
+    }
+    envEnCours = false;
+    if (err) pour.envErr = err; else { pour.envSig = sig; pour.envLe = new Date().toISOString(); pour.envErr = ''; pour.dirty = false; pour.exp = pour.envLe; pour.envM = D.MISSIONS.filter(m => etatMission(m, pour).valide).map(m => m.id); }
+    store.set(kEleve(pour.pseudo), pour);
+    if (S === pour) { majEtatEnvoi(); if (manuel) toast(err ? txtErrEnvoi(err) : `Travail transmis à votre professeur.`, !!err); if (!err && S.envSig !== sigEnv()) planEnvoi(); }
+  }
+  const txtErrEnvoi = e => e === 'mdp' ? `Envoi refusé : cet identifiant est déjà utilisé avec un autre mot de passe. Prévenez votre professeur.` : `Envoi impossible pour le moment (pas de connexion). Il sera refait automatiquement ; votre travail reste enregistré sur cet appareil.`;
+  function vEnvoi() {
+    if (!depot() || !S) return '';
+    if (S.envSig === sigEnv()) return `<p id="etat-envoi" class="res ok">Travail transmis automatiquement à votre professeur${S.envLe ? ' le ' + dateCourte(S.envLe) : ''}. Vous n'avez rien d'autre à faire.</p>`;
+    return `<div id="etat-envoi" class="res"><p>${S.envErr ? txtErrEnvoi(S.envErr) : `Envoi à votre professeur en cours…`}</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="envoi">Envoyer maintenant à mon professeur</button></div></div>`;
+  }
+  function depuisRep(pseudo, h, rep) {
+    const n = { pseudo, mdp: h, code: rep.code || '', niv: rep.niveau || 2, debut: rep.debut || new Date().toISOString(), ans: rep.ans || {}, ev: rep.ev || { r: {}, f: {}, rendu: false }, nivM: rep.nivS || {}, codes: rep.codes || [], essaiM: rep.essaiM || {}, plus: rep.plus || {}, ouv: rep.ouv || {}, prolonge: rep.prolonge || null, acces: rep.acces || null, defi: rep.defi || null, maj: rep.maj, dirty: false, exp: rep.exporteLe || null };
+    n.envM = D.MISSIONS.filter(m => etatMission(m, n).valide).map(m => m.id); return n;
+  }
+  async function verifDistant() {
+    if (!depot() || !S) return; const pour = S;
+    try {
+      const j = await appelDepot('a=reprise&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.mdp));
+      if (S !== pour) return;
+      if (j && j.ok && j.data && j.data.ans && cle(j.data.pseudo) === pour.pseudo && (nbFaits(j.data) > nbFaits(pour) || (nbFaits(j.data) === nbFaits(pour) && j.data.maj && pour.maj && j.data.maj > pour.maj && !pour.dirty))) {
+        S = depuisRep(pour.pseudo, pour.mdp, j.data); S.envSig = sigEnv(); S.envLe = j.recu || null; store.set(kEleve(S.pseudo), S); render(true); toast(`Travail plus récent retrouvé (fait sur un autre appareil) : il a été repris.`);
+      }
+    } catch (e) { /* hors connexion : on continue avec le travail local */ }
+    planEnvoi(800);
   }
   const ans = id => S.ans[id] || (S.ans[id] = {});
   function exportObj() {
-    return { app: 'PROSPAUTO', format: 1, pseudo: S.pseudo, code: S.code, niveau: S.niv, debut: S.debut, exporteLe: new Date().toISOString(), maj: S.maj, nivM: Object.fromEntries(D.MISSIONS.map(m => [m.id, nv(m.id)])), codes: S.codes || [], essaiM: S.essaiM || {}, nivS: S.nivM || {}, plus: S.plus || {}, ouv: S.ouv || {}, prolonge: S.prolonge || null, acces: !!S.acces, ans: S.ans, ev: S.ev };
+    return { app: 'PROSPAUTO', format: 1, pseudo: S.pseudo, code: S.code, niveau: S.niv, debut: S.debut, exporteLe: new Date().toISOString(), maj: S.maj, nivM: Object.fromEntries(D.MISSIONS.map(m => [m.id, nv(m.id)])), codes: S.codes || [], essaiM: S.essaiM || {}, nivS: S.nivM || {}, plus: S.plus || {}, ouv: S.ouv || {}, prolonge: S.prolonge || null, acces: S.acces || null, defi: S.defi || null, ans: S.ans, ev: S.ev };
   }
   const nomFichier = (w, ext) => { const n = D.MISSIONS.filter(m => etatMission(m, w).valide).length; return 'prospauto_' + String(w.pseudo || 'eleve').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '_' + (n ? 'M' + n : 'debut') + '_' + new Date().toISOString().slice(0, 10) + '.' + ext; };
 
@@ -1273,6 +1349,7 @@ window.PA_DATA = (function () {
   /* ---------- Vues : élève ---------- */
   function vRappel() {
     if (!S) return '';
+    if (depot()) return S.envSig === sigEnv() ? `<div class="rappel ok" id="rappel"><span>Travail transmis à votre professeur.</span></div>` : `<div class="rappel" id="rappel"><span>${S.envErr ? 'Pas de connexion : votre travail est enregistré sur cet appareil et sera envoyé dès que possible.' : 'Envoi automatique à votre professeur en cours…'}</span></div>`;
     return S.dirty || !S.exp
       ? `<div class="rappel" id="rappel"><span>Travail non envoyé. À la fin de chaque mission, cliquez sur « Exporter mon travail » et envoyez le fichier à votre professeur : sans cet envoi, il ne reçoit rien.</span></div>`
       : `<div class="rappel ok" id="rappel"><span>Dernier export : ${dateFr(S.exp)}. Pensez à réexporter après toute modification.</span></div>`;
@@ -1284,14 +1361,15 @@ window.PA_DATA = (function () {
   const palierAtteint = w => REG.palier > 0 && D.MISSIONS.slice(0, REG.palier).every(m => etatMission(m, w).valide);
   const ferme = () => Date.now() > new Date(REG.echeance).getTime() && !palierAtteint(S) && !(S.prolonge && Date.now() < S.prolonge) && !(regE().delai && Date.now() < new Date(regE().delai).getTime());
   const echeanceTxt = () => { const d = new Date(REG.echeance); return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ').replace(' h 00', ' h'); };
-  const porteFermee = m => !!REG.porte && m.n >= REG.porte && !S.acces && !regE().ouvert && !((S.ouv || {}).tout || (S.ouv || {})[m.id]);
+  const aAcces = n => S.acces === true ? n <= 4 : !!((S.acces || {})[n] || (n === 4 && (S.acces || {})[3]));
+  const porteFermee = m => !!REG.porte && m.n >= REG.porte && !aAcces(m.n) && !regE().ouvert && !((S.ouv || {}).tout || (S.ouv || {})[m.id]);
   function missionOuverte(m) { if (porteFermee(m)) return false; if (m.n === 1 || !REG.ordre || regE().ouvert) return true; const o = S.ouv || {}; if (o.tout || o[m.id]) return true; return etatMission(D.MISSIONS[m.n - 2], S).valide; }
   function lectureBloque(m, act) { if (!REG.lecture || act.type === 'doc' || act.type === 'lecture') return false; const l = m.acts.find(x => x.type === 'lecture'); return !!l && !estFait(l, S.ans[l.id]); }
   function vCode() {
     return `<form class="carte stack" data-form="code" autocomplete="off"><h3>Code du professeur</h3><p class="petit">Si votre professeur vous a donné un code (nouvel essai, ouverture d'une mission, changement de niveau, délai supplémentaire), saisissez-le ici.</p><div class="row"><input type="text" id="in-reglage" aria-label="Code du professeur" style="max-width:220px" placeholder="Code reçu"><button class="btn sec" type="submit">Valider le code</button></div><p class="err" role="alert"></p></form>`;
   }
   function vVerrou(m) {
-    if (porteFermee(m) && (!REG.ordre || etatMission(D.MISSIONS[m.n - 2], S).valide)) return `<div class="carte stack"><h2>Missions ${REG.porte} à 6 : code d'accès</h2><p>Bravo, vous avez validé les premières missions. Pour continuer, tapez dans la case ci-dessous le code d'accès donné par votre professeur, puis cliquez sur « Valider le code ».</p></div>${vCode()}`;
+    if (porteFermee(m) && (!REG.ordre || etatMission(D.MISSIONS[m.n - 2], S).valide)) return `<div class="carte stack"><h2>${m.n === 3 ? 'Missions 3 et 4' : 'Mission ' + m.n} : code d'accès</h2><p>Bravo, vous avez validé la mission ${m.n - 1}. Pour ouvrir la mission ${m.n}, tapez dans la case ci-dessous le code d'accès donné par votre professeur, puis cliquez sur « Valider le code ».</p></div>${vCode()}`;
     return `<div class="carte stack"><h2>Mission verrouillée</h2><p>Validez d'abord la mission ${m.n - 1}. Votre professeur peut aussi ouvrir cette mission avec un code.</p><div class="row"><button class="btn" data-a="go" data-v="mission" data-m="m${m.n - 1}">Aller à la mission ${m.n - 1}</button></div></div>${vCode()}`;
   }
   function vFerme() {
@@ -1305,7 +1383,8 @@ window.PA_DATA = (function () {
     return { action: c[0], m: +c[1], x: +c[2], corps };
   }
   function appliquerCode(str) {
-    if (norm(str) === D.CODE_SUITE) { S.codes = S.codes || []; if (S.acces) return { err: `Ce code a déjà été utilisé : vos missions sont ouvertes.` }; S.acces = true; S.codes.push({ c: 'SUITE', a: 'A', m: REG.porte, x: 0, q: new Date().toISOString() }); sauver(true); return { ok: `Code accepté : les missions ${REG.porte} à 6 sont ouvertes.` }; }
+    let nM = 0, nivC = 0; Object.keys(D.CODES_M || {}).forEach(n => Object.keys(D.CODES_M[n]).forEach(l => { if (D.CODES_M[n][l] === norm(str)) { nM = +n; nivC = +l; } }));
+    if (nM) { const n = nM; S.codes = S.codes || []; if (aAcces(n)) return { err: `La mission ${n} est déjà ouverte : ce code n'est plus nécessaire.` }; if (S.acces === true || !S.acces) S.acces = S.acces === true ? { 3: true, 4: true } : {}; S.acces[n] = true; if (n === 3) S.acces[4] = true; if (Object.keys(D.CODES_M[n]).length > 1) { S.nivM = S.nivM || {}; S.nivM['m' + n] = nivC; } S.codes.push({ c: 'ACCES' + n, a: 'A', m: n, x: nivC, q: new Date().toISOString() }); sauver(true); return { ok: n === 3 ? `Code accepté : les missions 3 et 4 sont ouvertes.` : `Code accepté : la mission ${n} est ouverte.` }; }
     const k = lireCode(str);
     if (!k || (k.action === 'N' && ![1, 2, 3].includes(k.x))) return { err: `Code incorrect. Vérifiez-le ou demandez-le de nouveau à votre professeur.` };
     S.codes = S.codes || [];
@@ -1347,6 +1426,18 @@ window.PA_DATA = (function () {
   <div class="content"><div class="in">${ferme() && ['bord', 'mission', 'docs'].includes(UI.view) ? vFerme() : UI.view === 'bord' ? vBord() : UI.view === 'mission' && m ? (missionOuverte(m) ? vMission(m) : vVerrou(m)) : UI.view === 'eval' ? vEval() : UI.view === 'docs' ? vDocs() : vDossier()}</div></div>
 </div></div>`;
   }
+  function vBareme() {
+    const p = pointsDe(exportObj()); const socleOk = SOCLE.every(m => etatMission(m, S).valide);
+    let etat = '';
+    if (p.p14 != null) etat += `<p class="res ok">Vos points pour les missions 1 à 4 : <b>${fr(p.p14)} / 12</b>${p.pct14 != null ? ' (' + p.pct14 + ' % de réussite)' : ''}${p.bonus ? ' + <b>2 points de bonus</b>' : ''}.</p>`;
+    if (p.defi === 'encours') etat += `<p class="res">Niveau supérieur en cours : refaites les missions 1 à 4. Vos ${fr(p.p14)} points sont conservés quoi qu'il arrive. Bonus de 2 points si vous obtenez au moins 90 % dès le premier essai.</p>`;
+    else if (p.defi === 'sansbonus') etat += `<p class="res">Niveau supérieur terminé avec ${p.pctDefi} % de réussite au premier essai. Le bonus n'est pas accordé cette fois, mais vous avez travaillé des notions plus difficiles : c'est un vrai acquis pour l'évaluation. Vos points sont conservés.</p>`;
+    else if (p.defi === 'bonus') etat += `<p class="res ok">Bravo : niveau supérieur réussi, le bonus de 2 points est acquis.</p>`;
+    else if (socleOk && !S.defi) etat += UI.confirm === 'defi' ? `<div class="res"><p><b>Confirmez-vous ?</b> Les exercices des missions 1 à 4 seront à refaire, présentés autrement et sans aide. Vos ${fr(p.p14)} points actuels sont conservés quoi qu'il arrive.</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="defi">Oui, je tente le niveau supérieur</button><button class="btn sec" data-a="annuler">Non, pas maintenant</button></div></div>` : `<div class="row"><button class="btn or" data-a="conf" data-c="defi">Tenter le niveau supérieur pour gagner 2 points de bonus</button></div>`;
+    if (p.p5 != null) etat += `<p class="res ok">Mission 5 : <b>${fr(p.p5)} / ${p.niv5 === 3 ? 5 : 3}</b>.</p>`;
+    if (p.p6 != null) etat += `<p class="res ok">Mission 6 : <b>${fr(p.p6)} / 5</b>.</p>`;
+    return `<div class="carte stack" id="bareme"><h2>Comment vos missions sont notées (sur 20)</h2><ul class="crit"><li><b>Missions 1 à 4 : 12 points.</b> Au moins 90 % de réussite aux exercices : 12 points. De 80 à 89 % : 10. De 70 à 79 % : 8. De 60 à 69 % : 6. En dessous : 4.</li><li><b>Bonus de 2 points :</b> une fois les missions 1 à 4 validées, vous pouvez les refaire au niveau supérieur. Avec au moins 90 % dès le premier essai, vous gagnez 2 points. Sinon, vous gardez vos points : vous ne pouvez rien perdre.</li><li><b>Mission 5 : 3 points</b> (5 points au niveau supérieur). <b>Mission 6 : 5 points.</b> Ces deux missions s'ouvrent avec un code donné par votre professeur.</li></ul>${etat}</div>`;
+  }
   function vBord() {
     const faits = ACTS.filter(a => estFait(a, S.ans[a.id])).length;
     const ag = autoGlobal(S);
@@ -1359,6 +1450,7 @@ window.PA_DATA = (function () {
   <div class="kpi"><b>${ag == null ? '—' : ag + ' %'}</b><span>réussite aux exercices corrigés automatiquement</span></div>
   <div class="kpi"><b>${S.ev.rendu ? 'Rendue' : 'À faire'}</b><span>${S.ev.rendu ? 'évaluation finale, notée par le professeur' : 'évaluation finale'}</span></div>
 </div>
+${vBareme()}
 <h2>Vos ordres de mission</h2>
 <div class="grid">${D.MISSIONS.map(m => { const p = progMission(m, S), e = etatMission(m, S); return `<article class="om ${m.prioritaire ? 'prio' : ''}"><p class="ref"><span>${om(m)}</span><span>${esc(m.duree.split(':')[0])}</span></p><h3>${esc(m.titre)}</h3><p class="petit">${esc(m.situation)}</p><div class="bas"><p class="petit"><b>À produire :</b> ${esc(m.production)}</p><div class="barre"><i style="width:${p.pct}%"></i></div><div class="row" style="justify-content:space-between"><span class="pill ${e.valide ? 'ok' : e.fini ? 'ko' : p.n ? 'or' : ''}">${e.valide ? 'Validée' : e.fini ? 'Non validée' : p.n ? p.n + ' / ' + p.t + ' activités' : missionOuverte(m) ? 'À commencer' : 'Verrouillée'}</span><button class="btn mini" data-a="go" data-v="mission" data-m="${m.id}">${p.n && p.pct < 100 ? 'Continuer' : p.pct === 100 ? 'Revoir' : 'Commencer'}</button></div></div></article>`; }).join('')}
   <article class="om prio"><p class="ref"><span>ÉVAL</span><span>${D.EVAL.duree}</span></p><h3>Évaluation finale sur 20</h3><p class="petit">Dix questions à choix multiples et quatre productions écrites. À réaliser quand le professeur le demande.</p><div class="bas"><div class="row" style="justify-content:space-between"><span class="pill ${S.ev.rendu ? 'ok' : ''}">${S.ev.rendu ? 'Rendue' : 'À faire'}</span><button class="btn mini" data-a="go" data-v="eval">Ouvrir</button></div></div></article>
@@ -1367,10 +1459,10 @@ ${vFichesCarte()}
 ${vCode()}`;
   }
   const essaisMax = m => 2 + ((S.plus || {})[m.id] || 0);
-  const voirCorr = act => essaisLibres() || etatMission(D.MISSIONS.find(x => x.id === act.m), S).valide;
+  const voirCorr = act => { if (essaisLibres()) return true; const e = etatMission(D.MISSIONS.find(x => x.id === act.m), S); return e.valideReel || (e.valide && e.fini); };
   function vFinMission(m) {
     const e = etatMission(m, S); if (!e.fini) return '';
-    if (e.valide) return `${(S.envM || []).includes(m.id) && !S.dirty ? `<p class="res ok">Mission validée et travail exporté. Pensez à envoyer le fichier à votre professeur si ce n'est pas fait.</p>` : `<div class="res ok"><p>Mission validée. À faire maintenant : téléchargez votre travail et envoyez le fichier à votre professeur.</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="dl-json">Télécharger mon travail pour l'envoyer</button><button class="btn sec" data-a="go" data-v="dossier">Autres façons d'exporter</button></div></div>`}<p class="petit">Les corrections des exercices sont maintenant visibles dans chaque activité.</p>${vFiche(m)}<div class="row"><button class="btn sec" data-a="dl-fiches">Télécharger mes fiches de révision</button></div>`;
+    if (e.valide) return `${depot() ? `<p class="res ok">Mission validée.</p>${vEnvoi()}` : (S.envM || []).includes(m.id) && !S.dirty ? `<p class="res ok">Mission validée et travail exporté. Pensez à envoyer le fichier à votre professeur si ce n'est pas fait.</p>` : `<div class="res ok"><p>Mission validée. À faire maintenant : téléchargez votre travail et envoyez le fichier à votre professeur.</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="dl-json">Télécharger mon travail pour l'envoyer</button><button class="btn sec" data-a="go" data-v="dossier">Autres façons d'exporter</button></div></div>`}<p class="petit">Les corrections des exercices sont maintenant visibles dans chaque activité.</p>${vFiche(m)}<div class="row"><button class="btn sec" data-a="dl-fiches">Télécharger mes fiches de révision</button></div>`;
     if (e.essais < essaisMax(m)) return `<div class="res ko"><p>Mission pas encore validée : ${e.pct} % de réussite aux exercices, il en faut au moins ${e.seuil} %.</p><p style="font-weight:400">Vous avez droit à un nouvel essai. Les exercices réussis sont conservés. Les autres sont à refaire, présentés autrement : relisez d'abord les documents.</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="reessai" data-m="${m.id}">Commencer mon nouvel essai</button></div></div>`;
     return `<div class="res ko"><p>Mission non validée : ${e.pct} % de réussite aux exercices, il en faut au moins ${e.seuil} %. Vous avez utilisé vos ${e.essais} essais.</p><p style="font-weight:400">Téléchargez votre travail et envoyez-le à votre professeur. Il vous donnera un code pour un nouvel essai.</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="dl-json">Télécharger mon travail pour l'envoyer</button></div></div>${vCode()}`;
   }
@@ -1523,8 +1615,8 @@ ${Object.keys(D.DOCS).map(vDoc).join('')}`;
 <div class="carte stack"><p>Vérifiez vos réponses. ${UI.confirm === 'rendre' ? '<b>Confirmez-vous ? L\'évaluation ne pourra plus être modifiée.</b>' : ''}</p><div class="row">${UI.confirm === 'rendre' ? `<button class="btn or" data-a="rendre">Oui, rendre l'évaluation</button><button class="btn sec" data-a="annuler">Continuer à travailler</button>` : `<button class="btn" data-a="conf" data-c="rendre">Rendre l'évaluation</button>`}</div></div>`;
   }
   function vDossier() {
-    return `<div class="situation"><p class="eyebrow">Important</p><h2>Votre professeur ne reçoit rien automatiquement</h2><p>Votre travail est enregistré uniquement sur cet ordinateur. À la fin de chaque mission, exportez-le puis envoyez le fichier à l'endroit indiqué par votre professeur (espace numérique de travail, dossier de la classe, messagerie de l'établissement).</p></div>
-<div class="carte stack"><h3>1. Exporter le fichier de travail</h3><p>Ce fichier sert à deux choses : l'envoyer au professeur à la fin de chaque mission, et reprendre votre travail sur un autre appareil ou sur un ordinateur du lycée. Dans ce cas, rangez-le dans votre espace personnel, puis ouvrez « J'ai un fichier de travail à reprendre » sur l'écran de connexion.</p><div class="row"><button class="btn or" data-a="dl-json">Télécharger mon travail (.json)</button><button class="btn sec" data-a="cp-json">Copier mon travail</button></div><p class="petit">Si le téléchargement ne fonctionne pas : cliquez sur « Copier mon travail », ouvrez le Bloc-notes, collez (Ctrl + V), puis enregistrez le fichier ou collez le texte dans un message à votre professeur.</p></div>
+    return `${depot() ? `<div class="situation"><p class="eyebrow">Envoi automatique</p><h2>Votre travail est transmis tout seul à votre professeur</h2><p>À chaque activité validée, votre travail est envoyé automatiquement. Vous le retrouvez aussi sur un autre appareil ou sur un ordinateur du lycée : il suffit de vous connecter avec le même identifiant et les mêmes 4 chiffres. Les boutons ci-dessous ne servent qu'en secours, s'il n'y a pas de connexion.</p></div>${vEnvoi()}` : ''}<div ${depot() ? 'hidden' : ''}><div class="situation"><p class="eyebrow">Important</p><h2>Votre professeur ne reçoit rien automatiquement</h2><p>Votre travail est enregistré uniquement sur cet ordinateur. À la fin de chaque mission, exportez-le puis envoyez le fichier à l'endroit indiqué par votre professeur (espace numérique de travail, dossier de la classe, messagerie de l'établissement).</p></div>
+</div><div class="carte stack"><h3>1. Exporter le fichier de travail</h3><p>Ce fichier sert à deux choses : l'envoyer au professeur à la fin de chaque mission, et reprendre votre travail sur un autre appareil ou sur un ordinateur du lycée. Dans ce cas, rangez-le dans votre espace personnel, puis ouvrez « J'ai un fichier de travail à reprendre » sur l'écran de connexion.</p><div class="row"><button class="btn or" data-a="dl-json">Télécharger mon travail (.json)</button><button class="btn sec" data-a="cp-json">Copier mon travail</button></div><p class="petit">Si le téléchargement ne fonctionne pas : cliquez sur « Copier mon travail », ouvrez le Bloc-notes, collez (Ctrl + V), puis enregistrez le fichier ou collez le texte dans un message à votre professeur.</p></div>
 <div class="carte stack"><h3>2. Garder une version lisible</h3><div class="row"><button class="btn sec" data-a="dl-html">Télécharger mon dossier à imprimer</button><button class="btn sec" data-a="dl-txt">Télécharger en texte (.txt)</button><button class="btn sec" data-a="cp-txt">Copier le texte</button></div><p class="petit">Le dossier à imprimer s'ouvre dans le navigateur : imprimez-le avec Ctrl + P.</p></div>
 <div class="carte stack"><label for="zone-copie">Zone de copie manuelle</label><textarea id="zone-copie" rows="8" readonly>${esc(texte(Object.assign(exportObj(), {})))}</textarea><div class="row"><button class="btn sec mini" data-a="voir-json">Afficher le fichier de travail</button><button class="btn sec mini" data-a="voir-txt">Afficher le texte lisible</button></div></div>
 <div class="carte stack"><h3>Quitter la séance</h3><p>${S.dirty || !S.exp ? '<b>Attention : vos dernières modifications ne sont pas exportées.</b>' : 'Votre travail a été exporté.'} Le travail reste aussi enregistré sur cet ordinateur pour la prochaine séance, sauf si le navigateur efface ses données.</p><div class="row">${(S.dirty || !S.exp) && !UI.quit ? `<button class="btn sec" data-a="quit1">Quitter sans exporter</button>` : `<button class="btn ${UI.quit ? 'or' : 'sec'}" data-a="quitter">${UI.quit ? 'Confirmer : quitter sans exporter' : 'Quitter la séance'}</button>`}</div></div>`;
@@ -1542,7 +1634,7 @@ ${Object.keys(D.DOCS).map(vDoc).join('')}`;
 <div class="content"><div class="in"><div class="tabs" role="tablist">${tabs.map(t => `<button class="${UI.ptab === t[0] ? 'on' : ''}" data-a="ptab" data-t="${t[0]}">${t[1]}</button>`).join('')}</div>${f()}</div></div></div>`;
   }
   function vImport() {
-    return `<div class="depot"><h3>Importer des travaux d'élèves</h3><p>Sélectionnez un ou plusieurs fichiers exportés par les élèves : le fichier de travail (.json) ou le dossier à imprimer (.html). Un nouvel import du même pseudonyme remplace l'ancien s'il est plus récent ; vos notes sont conservées.</p><div class="row"><input type="file" id="in-fichiers" multiple accept=".json,.txt,.html,application/json,text/plain,text/html" style="max-width:420px"></div><details><summary><b>Ou coller le texte copié par les élèves</b></summary><div class="stack" style="margin-top:.6rem"><textarea id="in-colle" rows="5" placeholder="Collez ici un ou plusieurs travaux copiés, à la suite"></textarea><div class="row"><button class="btn sec" data-a="imp-colle">Importer le texte collé</button></div></div></details></div>`;
+    return `${depot() ? `<div class="depot"><h3>Réception automatique des travaux</h3><p>Les travaux des élèves arrivent tout seuls. Saisissez votre clé de réception (une seule fois par ordinateur), puis cliquez sur le bouton : toute la classe est mise à jour, avec les notes.</p><div class="row"><input type="password" id="in-cle" placeholder="Clé de réception" value="${esc(P.cle || '')}" style="max-width:260px" autocomplete="off"><button class="btn or" data-a="p-recup">Récupérer les travaux de la classe</button></div><p class="petit" id="etat-recup">${P.recupLe ? 'Dernière récupération : ' + dateCourte(P.recupLe) + '.' : ''}</p></div>` : ''}<div class="depot"><h3>Importer des travaux d'élèves${depot() ? ' par fichier (secours)' : ''}</h3><p>Sélectionnez un ou plusieurs fichiers exportés par les élèves : le fichier de travail (.json) ou le dossier à imprimer (.html). Un nouvel import du même pseudonyme remplace l'ancien s'il est plus récent ; vos notes sont conservées.</p><div class="row"><input type="file" id="in-fichiers" multiple accept=".json,.txt,.html,application/json,text/plain,text/html" style="max-width:420px"></div><details><summary><b>Ou coller le texte copié par les élèves</b></summary><div class="stack" style="margin-top:.6rem"><textarea id="in-colle" rows="5" placeholder="Collez ici un ou plusieurs travaux copiés, à la suite"></textarea><div class="row"><button class="btn sec" data-a="imp-colle">Importer le texte collé</button></div></div></details></div>`;
   }
   function pBord() {
     const ks = cles();
@@ -1590,7 +1682,7 @@ ${D.MISSIONS.map(m => { const am = autoMission(m, w); return `<div class="carte 
 <div class="row"><button class="btn sec" data-a="p-dl-html" data-k="${esc(k)}">Télécharger le dossier corrigé à imprimer</button><button class="btn sec" data-a="p-cp-txt" data-k="${esc(k)}">Copier le dossier corrigé en texte</button></div><textarea id="zone-prof" rows="4" readonly hidden></textarea>`;
   }
   function pCorriges() {
-    return `<div class="carte stack"><h2>Validation et notation des missions</h2><ul class="crit"><li><b>Validation :</b> toutes les activités faites et au moins ${REG.seuil} % de réussite aux exercices corrigés automatiquement${(REG.seuilM || {}).m1 != null ? ' (' + REG.seuilM.m1 + ' % pour les missions 1 et 2)' : ''}. À partir de la mission ${REG.porte}, accessible avec le code ${D.CODE_SUITE}, les « coups de pouce » ne sont plus proposés au niveau standard. Un nouvel essai automatique, puis un essai par code du professeur.</li><li><b>Note de mission sur 20 :</b> taux de réussite aux exercices × 20, arrondi au demi-point.</li><li><b>Note globale :</b> moyenne des six notes de mission, affichée quand toutes les missions sont terminées.</li><li><b>Niveau standard :</b> notation normale, sur le dernier essai.</li><li><b>Niveau renforcement :</b> 2 points retirés (14 devient 12), car l'élève a été davantage aidé.</li><li><b>Niveau approfondissement :</b> notation plus stricte, seul le premier essai compte. En contrepartie, bonus de 2 points sur l'évaluation finale si au moins trois missions sont validées à ce niveau.</li><li><b>Productions écrites :</b> elles ne comptent pas dans la note calculée. Vous les appréciez vous-même : toute réponse cohérente, argumentée et dans le champ de la question est recevable, sans tenir compte de l'orthographe. Vous pouvez remplacer la note calculée par la vôtre.</li><li><b>Compétence de la mission :</b> indiquée comme validée quand la mission est validée.</li></ul></div>
+    return `<div class="carte stack"><h2>Validation et notation des missions</h2><ul class="crit"><li><b>Validation :</b> toutes les activités faites et au moins ${REG.seuil} % de réussite aux exercices corrigés automatiquement${(REG.seuilM || {}).m1 != null ? ' (' + REG.seuilM.m1 + ' % pour les missions 1 et 2)' : ''}. À partir de la mission ${REG.porte}, chaque mission s'ouvre avec son propre code (onglet Codes), les « coups de pouce » ne sont plus proposés au niveau standard. Un nouvel essai automatique, puis un essai par code du professeur.</li><li><b>Note de mission sur 20 :</b> taux de réussite aux exercices × 20, arrondi au demi-point.</li><li><b>Total des missions sur 20 :</b> missions 1 à 4 sur 12 (90 % et plus : 12 ; 80 à 89 % : 10 ; 70 à 79 % : 8 ; 60 à 69 % : 6 ; moins : 4), mission 5 sur 3 (5 au niveau approfondissement), mission 6 sur 5. Bonus de 2 points si l'élève refait les missions 1 à 4 au niveau supérieur avec au moins 90 % au premier essai ; sinon il garde ses points. Au niveau renforcement, la tranche est abaissée d'un cran. Total plafonné à 20. L'élève voit ce barème et ses points sur son tableau de bord.</li><li><b>Niveau standard :</b> notation normale, sur le dernier essai.</li><li><b>Niveau renforcement :</b> 4 points retirés (15 devient 11), car l'élève a été beaucoup aidé.</li><li><b>Niveau approfondissement :</b> notation plus stricte, seul le premier essai compte ; en contrepartie, 2 points ajoutés à la note de la mission (20 au maximum) et bonus de 2 points sur l'évaluation finale si au moins trois missions sont validées à ce niveau.</li><li><b>Productions écrites :</b> elles ne comptent pas dans la note calculée. Vous les appréciez vous-même : toute réponse cohérente, argumentée et dans le champ de la question est recevable, sans tenir compte de l'orthographe. Vous pouvez remplacer la note calculée par la vôtre.</li><li><b>Compétence de la mission :</b> indiquée comme validée quand la mission est validée.</li></ul></div>
 <div class="carte stack"><h2>Évaluation finale — corrigé et barème</h2><p>Partie 1 : un point par bonne réponse. Chaque élève reçoit, au hasard, l'une des deux variantes de chaque question, de même difficulté. SONCASE et CAP ne sont pas évalués dans ce devoir.</p><ol class="crit">${D.EVAL.qcm.map(sl => `<li>${sl.v.map(q => esc(q.q) + ' <b>' + esc(q.o[q.a]) + '</b>').join('<br><span class="mut">Variante :</span> ')}</li>`).join('')}</ol>${D.EVAL.ecrit.map(q => `<div class="q"><p class="qt">Question ${q.n} — ${esc(q.q)} <span class="pill or">${fr(q.max)} points</span></p><ul class="crit">${q.bareme.map(b => `<li>${fr(b[0])} pt — ${esc(b[1])}</li>`).join('')}</ul><div class="attendu"><b>Réponse attendue.</b> ${esc(q.attendu)}</div></div>`).join('')}<p class="petit">Appréciations proposées : 16 et plus, très bon travail ; de 12 à moins de 16, satisfaisant ; de 8 à moins de 12, fragile ; moins de 8, notions à reprendre.</p></div>
 ${D.MISSIONS.map(m => `<div class="carte stack"><h2>${om(m)} · ${esc(m.titre)}</h2><details class="q"><summary class="qt">Fiche de synthèse remise à l'élève en fin de mission</summary><ul class="crit">${D.FICHES[m.id].map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>${m.acts.filter(a => a.type !== 'doc').map(act => {
       let c = '';
@@ -1660,17 +1752,17 @@ ${ids.length ? `<div class="scroll"><table class="tb"><thead><tr><th>Élève</th
 <div class="row"><button class="btn" data-a="gen-code">Générer le code</button></div>
 <ul class="crit"><li>Un code créé pour un identifiant ne fonctionne que pour cet élève. Sans identifiant, il fonctionne pour toute la classe.</li><li>Chaque code ne sert qu'une fois par élève. Pour un deuxième nouvel essai, générez un nouveau code.</li><li>Le dernier menu ne sert que pour « Changer le niveau » et « Accorder un délai ». Le délai court à partir du moment où l'élève saisit le code.</li><li>Pour durcir de nouveau : le nouvel essai se consomme tout seul ; pour le niveau, générez un code de niveau supérieur.</li></ul></div>
 ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scroll"><table class="tb"><thead><tr><th>Code</th><th>Pour</th><th>Effet</th><th>Créé le</th><th></th></tr></thead><tbody>${g.map(c => `<tr><td><b style="font-family:var(--mono)">${esc(c.code)}</b></td><td>${c.qui === '*' ? 'Toute la classe' : esc(c.qui)}</td><td>${esc(descCode(c.action, c.m, c.x))}</td><td>${dateFr(c.q)}</td><td><button class="btn sec mini" data-a="cp-code" data-c="${esc(c.code)}">Copier</button></td></tr>`).join('')}</tbody></table></div><textarea id="zone-prof" rows="2" readonly hidden></textarea></div>` : ''}
-<div class="carte stack"><h3>Codes fixes</h3><ul class="crit"><li>Accès aux missions ${REG.porte} à 6, à donner à toute la classe : <b>${D.CODE_SUITE}</b>. L'élève le saisit sur l'écran de la mission ${REG.porte}.</li><li>Ouverture de l'évaluation, le jour du devoir : <b>${D.CODE_EVAL}</b></li><li>Niveau à la connexion : <b>${Object.keys(D.CODES)[0]}</b> (renforcement), <b>${Object.keys(D.CODES)[2]}</b> (approfondissement). Sans code, niveau standard.</li></ul><p class="petit">L'échéance générale et les réglages de départ sont inscrits dans l'application : ils se changent pour tout le monde dans l'onglet « Réglages à distance ».</p></div>`;
+<div class="carte stack"><h3>Codes fixes</h3><ul class="crit"><li>Codes d'accès aux missions, à donner un par un, quand vous le décidez. Le code choisi ouvre la mission <b>et</b> fixe son niveau pour l'élève : donnez le code « approfondissement » à ceux qui ont réussi facilement, le code « renforcement » à ceux qui ont eu de grandes difficultés.<ul>${Object.keys(D.CODES_M).map(n => '<li>Mission ' + n + ' — ' + Object.keys(D.CODES_M[n]).map(l => (Object.keys(D.CODES_M[n]).length > 1 ? D.NIVEAUX[l].toLowerCase() + ' : ' : 'code unique : ') + '<b>' + D.CODES_M[n][l] + '</b>').join(' ; ') + '</li>').join('')}</ul>L'élève saisit le code sur l'écran de la mission concernée, une fois la mission précédente validée.</li><li>Ouverture de l'évaluation, le jour du devoir : <b>${D.CODE_EVAL}</b></li><li>Niveau à la connexion : <b>${Object.keys(D.CODES)[0]}</b> (renforcement), <b>${Object.keys(D.CODES)[2]}</b> (approfondissement). Sans code, niveau standard.</li></ul><p class="petit">L'échéance générale et les réglages de départ sont inscrits dans l'application : ils se changent pour tout le monde dans l'onglet « Réglages à distance ».</p></div>`;
   }
   function csv() {
-    const L = [['Pseudonyme', 'Niveau', 'Progression %', 'Exercices auto %', ...D.MISSIONS.flatMap(m => ['M' + m.n + ' /20', 'M' + m.n + ' compétence']), 'Note globale missions /20', 'Bonus éval.', 'QCM /10', 'Q11 /2', 'Q12 /2', 'Q13 /3', 'Q14 /3', 'Note /20', 'Appréciation', 'Exporté le']];
+    const L = [['Pseudonyme', 'Niveau', 'Progression %', 'Exercices auto %', ...D.MISSIONS.flatMap(m => ['M' + m.n + ' /20', 'M' + m.n + ' compétence']), 'M1-4 /12', 'Bonus niveau supérieur', 'M5 pts', 'M6 pts', 'Note globale missions /20', 'Bonus éval.', 'QCM /10', 'Q11 /2', 'Q12 /2', 'Q13 /3', 'Q14 /3', 'Note /20', 'Appréciation', 'Exporté le']];
     cles().forEach(k => { const w = P.works[k], n = noteDe(k), g = P.grades[k] || {}, e = g.ev || {}; const ag = autoGlobal(w);
-      L.push([w.pseudo, D.NIVEAUX[w.niveau] || '', progression(w), ag == null ? '' : ag, ...D.MISSIONS.flatMap(m => { const x = noteM(k, m), e = etatMission(m, w); return [x == null ? '' : fr(x), e.valide ? 'Validée' : e.fini ? 'Non validée' : 'En cours']; }), noteGlobale(k) == null ? '' : fr(noteGlobale(k)), n.bonus ? '+2' : '', n.rendu ? n.qcm : '', ...D.EVAL.ecrit.map(q => num(e[q.id]) === null ? '' : fr(num(e[q.id]))), n.rendu && n.complet ? fr(n.total) : '', n.rendu && n.complet ? (g.com || appreciation(n.total)) : '', dateFr(w.exporteLe)]); });
+      L.push([w.pseudo, D.NIVEAUX[w.niveau] || '', progression(w), ag == null ? '' : ag, ...D.MISSIONS.flatMap(m => { const x = noteM(k, m), e = etatMission(m, w); return [x == null ? '' : fr(x), e.valide ? 'Validée' : e.fini ? 'Non validée' : 'En cours']; }), ...(() => { const p = pointsDe(w), c = x => x == null ? '' : fr(x); return [c(p.p14), p.bonus ? '+2' : '', c(p.p5), c(p.p6)]; })(), noteGlobale(k) == null ? '' : fr(noteGlobale(k)), n.bonus ? '+2' : '', n.rendu ? n.qcm : '', ...D.EVAL.ecrit.map(q => num(e[q.id]) === null ? '' : fr(num(e[q.id]))), n.rendu && n.complet ? fr(n.total) : '', n.rendu && n.complet ? (g.com || appreciation(n.total)) : '', dateFr(w.exporteLe)]); });
     return L.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   }
   function pExport() {
     const ks = cles();
-    const tabNotes = ks.length ? `<div class="carte stack"><h2>Notes et compétences par mission</h2><div class="scroll"><table class="tb"><thead><tr><th>Élève</th><th>Niveau</th>${D.MISSIONS.map(m => `<th>M${m.n}</th>`).join('')}<th>Note globale</th></tr></thead><tbody>${ks.map(k => { const w = P.works[k]; const xs = D.MISSIONS.map(m => noteM(k, m)); const ok = xs.filter(x => x != null); return `<tr><td><b>${esc(w.pseudo)}</b></td><td>${D.NIVEAUX[w.niveau] || '—'}</td>${D.MISSIONS.map((m, i) => { const e = etatMission(m, w); return `<td class="num">${xs[i] == null ? '—' : fr(xs[i])}<br><span class="petit">${e.valide ? 'Validée' : e.fini ? 'Non validée' : 'En cours'}</span></td>`; }).join('')}<td class="num">${noteGlobale(k) != null ? '<b>' + fr(noteGlobale(k)) + ' / 20</b>' : ok.length ? '<span class="petit">En cours<br>moyenne provisoire ' + fr(ok.reduce((a, b) => a + b, 0) / ok.length, 1) + '</span>' : '—'}</td></tr>`; }).join('')}</tbody></table></div><p class="petit">Notes sur 20, calculées sur les exercices corrigés automatiquement. La note globale est la moyenne des six notes de mission, arrondie au demi-point ; elle s'affiche quand les six missions sont terminées. Standard : notation normale. Renforcement : 2 points retirés. Approfondissement : seul le premier essai compte. Une note saisie à la main dans l'onglet « Correction » remplace la note calculée.</p></div>` : '';
+    const tabNotes = ks.length ? `<div class="carte stack"><h2>Notes et compétences par mission</h2><div class="scroll"><table class="tb"><thead><tr><th>Élève</th><th>Niveau</th>${D.MISSIONS.map(m => `<th>M${m.n}</th>`).join('')}<th>M1–4 /12</th><th>Bonus</th><th>M5</th><th>M6</th><th>Total /20</th></tr></thead><tbody>${ks.map(k => { const w = P.works[k]; const xs = D.MISSIONS.map(m => noteM(k, m)); const ok = xs.filter(x => x != null); return `<tr><td><b>${esc(w.pseudo)}</b></td><td>${D.NIVEAUX[w.niveau] || '—'}</td>${D.MISSIONS.map((m, i) => { const e = etatMission(m, w); return `<td class="num">${xs[i] == null ? '—' : fr(xs[i])}<br><span class="petit">${e.valide ? 'Validée' : e.fini ? 'Non validée' : 'En cours'}</span></td>`; }).join('')}${(() => { const p = pointsDe(w); const c = x => x == null ? '—' : fr(x); return `<td class="num">${c(p.p14)}${p.pct14 != null ? '<br><span class="petit">' + p.pct14 + ' %</span>' : ''}</td><td class="num">${p.bonus ? '+2' : p.defi === 'encours' ? '<span class="petit">défi en cours</span>' : p.defi === 'sansbonus' ? '<span class="petit">tenté, ' + p.pctDefi + ' %</span>' : '—'}</td><td class="num">${c(p.p5)}${p.p5 != null ? ' / ' + (p.niv5 === 3 ? 5 : 3) : ''}</td><td class="num">${c(p.p6)}</td><td class="num">${p.complet ? '<b>' + fr(p.total) + ' / 20</b>' : ok.length ? '<span class="petit">En cours<br>' + fr(p.acquis) + ' point(s) acquis</span>' : '—'}`; })()}</td></tr>`; }).join('')}</tbody></table></div><p class="petit">Colonnes M1 à M6 : note indicative de chaque mission sur 20. Colonnes suivantes : barème en points (missions 1 à 4 sur 12, bonus de 2 points au niveau supérieur, mission 5 sur 3 ou 5, mission 6 sur 5), total plafonné à 20, affiché quand les six missions sont terminées.</p></div>` : '';
     return `${tabNotes}<div class="carte stack"><h2>Exporter les résultats</h2><p>Le tableau s'ouvre dans un tableur (séparateur point-virgule).</p><div class="row"><button class="btn" data-a="p-dl-csv" ${ks.length ? '' : 'disabled'}>Télécharger les résultats (.csv)</button><button class="btn sec" data-a="p-cp-csv" ${ks.length ? '' : 'disabled'}>Copier les résultats</button></div><textarea id="zone-prof" rows="6" readonly>${esc(ks.length ? csv() : 'Aucun travail importé.')}</textarea></div>
 <div class="carte stack"><h2>Sauvegarder l'espace enseignant</h2><p>Vos imports et vos corrections sont enregistrés dans ce navigateur. Pour les conserver, les transférer sur un autre poste ou vous protéger d'un effacement, téléchargez une sauvegarde. Elle se réimporte par le bouton d'import du tableau de bord.</p><div class="row"><button class="btn sec" data-a="p-dl-sauv">Télécharger ma sauvegarde</button><button class="btn sec" data-a="p-cp-sauv">Copier ma sauvegarde</button>${UI.confirm === 'vider' ? `<button class="btn or" data-a="vider">Confirmer : tout effacer</button><button class="btn sec" data-a="annuler">Annuler</button>` : `<button class="btn sec" data-a="conf" data-c="vider">Effacer tous les travaux importés</button>`}</div></div>`;
   }
@@ -1726,6 +1818,13 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     },
     vu(d) { const a = ans(d.id); if (!a.vu) { a.vu = true; sauver(true); setTimeout(render, 60); } },
     refaire(d) { const a = ans(d.id); if (!essaisLibres()) return; a.e = (a.e || 0) + 1; delete a.t; a.v = false; a.r = BYID[d.id].type === 'ordre' ? depart(BYID[d.id]) : {}; sauver(true); render(); },
+    defi() {
+      if (S.defi || !SOCLE.every(m => etatMission(m, S).valide)) return;
+      const avant = pointsDe(exportObj()); S.defi = { debut: new Date().toISOString(), base: { pts: avant.p14 || 0, pct: avant.pct14 }, ok: SOCLE.map(m => m.id) };
+      S.nivM = S.nivM || {}; S.essaiM = S.essaiM || {};
+      SOCLE.forEach(m => { S.nivM[m.id] = 3; S.essaiM[m.id] = 1; m.acts.forEach(act => { const a = S.ans[act.id]; if (a && AUTO.includes(act.type) && a.v && !a.disp) { a.v = false; a.e = (a.e || 0) + 1; delete a.t; delete a.s1; a.r = act.type === 'ordre' ? depart(act) : {}; } }); });
+      UI.confirm = null; sauver(true); render(true); toast(`Niveau supérieur lancé : les missions 1 à 4 sont à refaire. Vos points sont conservés.`);
+    },
     reessai(d) {
       const m = D.MISSIONS.find(x => x.id === d.m); if (!m) return; const e = etatMission(m, S); if (!e.fini || e.valide || e.essais >= essaisMax(m)) return;
       m.acts.forEach(act => { const a = ans(act.id); if (AUTO.includes(act.type) && a.v && !a.disp) { const sc = score(act, a); if (sc.got < sc.max) { a.v = false; a.e = (a.e || 0) + 1; delete a.t; a.r = act.type === 'ordre' ? depart(act) : {}; } } });
@@ -1743,6 +1842,7 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     conf(d) { UI.confirm = d.c; render(); },
     annuler() { UI.confirm = null; render(); },
     rendre() { S.ev.rendu = true; S.ev.quand = new Date().toISOString(); UI.confirm = null; sauver(true); render(true); toast(`Évaluation rendue. Exportez maintenant votre travail pour le remettre au professeur.`); },
+    'envoi'() { envoyer(true); },
     'dl-json'() { const o = exportObj(); telecharger(nomFichier(o, 'json'), JSON.stringify(o, null, 1), marqueExport); },
     'cp-json'() { const o = exportObj(); copier(JSON.stringify(o), 'zone-copie', marqueExport); },
     'dl-txt'() { const o = exportObj(); telecharger(nomFichier(o, 'txt'), texte(o)); },
@@ -1764,6 +1864,17 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     'p-dl-html'(d) { const w = P.works[d.k]; telecharger(nomFichier(w, 'html'), dossierHTML(w, P.grades[d.k] || {}, d.k)); },
     'p-cp-txt'(d) { const ta = $('#zone-prof'); if (ta) ta.hidden = false; const n = noteDe(d.k); copier(texte(P.works[d.k], P.grades[d.k] || {}) + (n.rendu && n.complet ? `\n\nNOTE FINALE : ${fr(n.total)} / 20\n${(P.grades[d.k] || {}).com || appreciation(n.total)}` : ''), 'zone-prof'); },
     'p-dl-sauv'() { telecharger('prospauto_sauvegarde-enseignant_' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(Object.assign({ app: 'PROSPAUTO-PROF' }, P))); },
+    async 'p-recup'() {
+      const c = (($('#in-cle') || {}).value || P.cle || '').trim(); if (!c) return toast(`Saisissez votre clé de réception.`, true);
+      const et = $('#etat-recup'); if (et) et.textContent = `Récupération en cours…`;
+      try {
+        const j = await appelDepot('a=liste&cle=' + encodeURIComponent(c));
+        if (!j || !j.ok) { if (et) et.textContent = ''; return toast(j && j.err === 'cle' ? `Clé de réception incorrecte.` : `Récupération impossible. Réessayez dans un instant.`, true); }
+        P.cle = c; P.recupLe = new Date().toISOString(); const tot = { n: 0, sauv: 0, ignores: 0 };
+        (j.travaux || []).forEach(o => { const r = importer(JSON.stringify(o)); tot.n += r.n; tot.ignores += r.ignores; });
+        sauverP(); render(); toast(`${(j.travaux || []).length} élève(s) sur le serveur, ${tot.n} travail(s) mis à jour.`);
+      } catch (e) { if (et) et.textContent = ''; toast(`Récupération impossible : vérifiez la connexion à Internet.`, true); }
+    },
     'p-cp-sauv'() { copier(JSON.stringify(Object.assign({ app: 'PROSPAUTO-PROF' }, P)), 'zone-prof'); },
     'rg-ajout'() { const id = cle($('#rg-ajout').value); if (!/^[^.]+\.[^.]+$/.test(id)) return toast(`Saisissez un identifiant de la forme nom.initiale, par exemple dupont.l`, true); UI.reg.eleves[id] = UI.reg.eleves[id] || { niv: 0 }; render(); },
     'rg-annuler'() { UI.reg = null; render(); },
@@ -1794,7 +1905,7 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     const f = A[b.dataset.a]; if (f) { if (b.tagName !== 'A') e.preventDefault(); f(b.dataset); }
   });
   document.addEventListener('toggle', e => { const k = e.target && e.target.dataset && e.target.dataset.k; if (k) UI.open[k] = e.target.open; }, true);
-  function connecter(reprise) {
+  function connecter(reprise, distant) {
       const code = norm($('#in-code').value), pseudo = cle($('#in-pseudo').value), mdp = $('#in-mdp').value.trim(); const err = $('#err-eleve');
       if (!/^[^.]+\.[^.]+$/.test(pseudo)) { err.textContent = `Écrivez votre nom, un point, puis la première lettre de votre prénom. Exemple : dupont.l`; return; }
       const anc = store.get(kEleve(pseudo));
@@ -1809,18 +1920,27 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
       }
       if (anc && anc.pseudo && anc.mdp && anc.mdp !== hacher(pseudo, mdp)) { err.textContent = `Mot de passe incorrect pour cet identifiant. Si vous l'avez oublié, appelez votre professeur.`; return; }
       if (rep && !(anc && anc.pseudo && anc.maj && rep.maj && anc.maj > rep.maj)) {
-        S = { pseudo, mdp: hacher(pseudo, mdp), code: rep.code || '', niv: rep.niveau || 2, debut: rep.debut || new Date().toISOString(), ans: rep.ans || {}, ev: rep.ev || { r: {}, f: {}, rendu: false }, nivM: rep.nivS || {}, codes: rep.codes || [], essaiM: rep.essaiM || {}, plus: rep.plus || {}, ouv: rep.ouv || {}, prolonge: rep.prolonge || null, acces: !!rep.acces, maj: rep.maj, dirty: false, exp: rep.exporteLe || null };
-        S.envM = D.MISSIONS.filter(m => etatMission(m, S).valide).map(m => m.id); info = `Travail repris à partir de votre fichier.`;
+        S = depuisRep(pseudo, hacher(pseudo, mdp), rep); info = distant ? `Travail retrouvé : vous reprenez là où vous vous étiez arrêté(e).` : `Travail repris à partir de votre fichier.`; if (distant) S.envSig = sigEnv();
       } else if (anc && anc.pseudo) {
         S = anc; S.ans = S.ans || {}; S.ev = S.ev || {}; if (!S.mdp) S.mdp = hacher(pseudo, mdp);
         if (rep) info = `Le travail déjà enregistré sur cet appareil est plus récent que le fichier : c'est lui qui a été conservé.`;
       } else {
+        if (depot() && UI.cherche !== pseudo + '|' + mdp) {
+          UI.cherche = pseudo + '|' + mdp; err.textContent = `Recherche de votre travail…`;
+          appelDepot('a=reprise&pseudo=' + encodeURIComponent(pseudo) + '&h=' + encodeURIComponent(hacher(pseudo, mdp))).then(j => {
+            if (S || !$('#f-eleve')) return;
+            if (j && j.err === 'mdp') { UI.cherche = ''; $('#err-eleve').textContent = `Mot de passe incorrect pour cet identifiant. Si vous l'avez oublié, appelez votre professeur.`; return; }
+            if (j && j.ok && j.data && j.data.ans) return connecter(JSON.stringify(j.data), true);
+            UI.connu = j && j.ok ? pseudo : ''; connecter(null);
+          }).catch(() => { if (!S && $('#f-eleve')) { UI.connu = ''; connecter(null); } });
+          return;
+        }
         if ((store.get(K_IDX) || []).length && UI.nouv !== pseudo) { UI.nouv = pseudo; err.textContent = `Aucun travail enregistré sur cet appareil pour « ${pseudo} ». Vérifiez l'orthographe de votre identifiant. Si vous avez un fichier de travail, ouvrez « J'ai un fichier de travail à reprendre ». Si c'est votre première connexion, cliquez encore une fois sur « Commencer la mission ».`; return; }
         S = { pseudo, mdp: hacher(pseudo, mdp), code: code || '', niv: code ? D.CODES[code] : 2, debut: new Date().toISOString(), ans: {}, ev: { r: {}, f: {}, rendu: false }, dirty: false, exp: null };
       }
       if (code) { S.code = code; S.niv = D.CODES[code]; }
       const ix = store.get(K_IDX) || []; if (!ix.includes(pseudo)) { ix.push(pseudo); store.set(K_IDX, ix); }
-      store.set(kEleve(S.pseudo), S); UI.mode = 'eleve'; UI.view = 'bord'; UI.mid = null; render(true); if (info) toast(info);
+      store.set(kEleve(S.pseudo), S); UI.mode = 'eleve'; UI.view = 'bord'; UI.mid = null; render(true); if (info) toast(info); if (distant) planEnvoi(800); else verifDistant();
   }
   document.addEventListener('submit', e => {
     e.preventDefault();
@@ -1884,12 +2004,14 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     }
   });
 
-  window.PA_TEST = { noteMission, etatMission, reg: () => REG, sourcePage, qsDe, fabriquerCode, melange, score, depart, extraireJSON, appreciation, texte, dossierHTML, csv: () => csv(), etat: () => ({ S, P, UI }), setDL: d => { DL = d; } };
+  window.PA_TEST = { pointsDe, envoyer, sigEnv, noteMission, etatMission, reg: () => REG, sourcePage, qsDe, fabriquerCode, melange, score, depart, extraireJSON, appreciation, texte, dossierHTML, csv: () => csv(), etat: () => ({ S, P, UI }), setDL: d => { DL = d; } };
   const s0 = sess.get();
   if (s0 && s0.p) { const anc = store.get(kEleve(s0.p)); if (anc && anc.pseudo) { S = anc; S.ans = S.ans || {}; S.ev = S.ev || {}; UI.mode = 'eleve'; UI.view = s0.v || 'bord'; UI.mid = s0.m || null; UI.ai = s0.ai || 0; } }
   else if (s0 && s0.prof) { P = store.get(K_PROF) || {}; P.works = P.works || {}; P.grades = P.grades || {}; P.roster = P.roster || ''; if (P.show == null) P.show = true; UI.mode = 'prof'; UI.ptab = s0.t || 'bord'; }
   setInterval(() => { if (S && UI.mode === 'eleve' && ferme() && ['bord', 'mission', 'docs'].includes(UI.view) && !$('#ferme')) render(true); }, 30000);
   render(true);
+  if (S && UI.mode === 'eleve') verifDistant();
+  setInterval(() => { if (S && UI.mode === 'eleve' && depot() && S.envSig !== sigEnv()) planEnvoi(0); }, 60000);
 })();
 
 </script>
