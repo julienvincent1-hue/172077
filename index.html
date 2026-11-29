@@ -1214,23 +1214,45 @@ window.PA_DATA = (function () {
     return `<div id="etat-envoi" class="res"><p>${S.envErr ? txtErrEnvoi(S.envErr) : `Envoi à votre professeur en cours…`}</p><div class="row" style="margin-top:.5rem"><button class="btn or" data-a="envoi">Envoyer maintenant à mon professeur</button></div></div>`;
   }
   function depuisRep(pseudo, h, rep) {
-    const n = { pseudo, mdp: h, code: rep.code || '', niv: rep.niveau || 2, debut: rep.debut || new Date().toISOString(), ans: rep.ans || {}, ev: rep.ev || { r: {}, f: {}, rendu: false }, nivM: rep.nivS || {}, codes: rep.codes || [], essaiM: rep.essaiM || {}, plus: rep.plus || {}, ouv: rep.ouv || {}, prolonge: rep.prolonge || null, acces: rep.acces || null, defi: rep.defi || null, maj: rep.maj, dirty: false, exp: rep.exporteLe || null };
+    const n = { pseudo, mdp: h, code: rep.code || '', niv: rep.niveau || 2, debut: rep.debut || new Date().toISOString(), ans: rep.ans || {}, ev: rep.ev || { r: {}, f: {}, rendu: false }, nivM: rep.nivS || {}, codes: rep.codes || [], essaiM: rep.essaiM || {}, plus: rep.plus || {}, ouv: rep.ouv || {}, prolonge: rep.prolonge || null, acces: rep.acces || null, defi: rep.defi || null, ailleurs: rep.ailleurs || undefined, maj: rep.maj, dirty: false, exp: rep.exporteLe || null };
     n.envM = D.MISSIONS.filter(m => etatMission(m, n).valide).map(m => m.id); return n;
+  }
+  /* Réunit le travail de cet appareil et celui reçu d'un autre appareil, activité par activité : rien n'est perdu. */
+  function fusion(loc, rep) {
+    const R = depuisRep(loc.pseudo, loc.mdp, rep), M = JSON.parse(JSON.stringify(loc)), copie = x => JSON.parse(JSON.stringify(x));
+    const unDefi = !!loc.defi !== !!R.defi, socle = {}; SOCLE.forEach(m => m.acts.forEach(a => { socle[a.id] = 1; }));
+    const rang = a => [a.n || 0, (a.v ? 1 : 0) + (a.fin ? 1 : 0), JSON.stringify(a).length];
+    const mieux = (a, b) => { if (!a) return b; if (!b) return a; const x = rang(a), y = rang(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? a : b; return a; };
+    const A = loc.ans || {}, B = R.ans || {}; let pris = 0; M.ans = {}; const deR = {};
+    new Set(Object.keys(A).concat(Object.keys(B))).forEach(id => {
+      const a = A[id], b = B[id]; let c = unDefi && socle[id] ? ((loc.defi ? a : b) || mieux(a, b)) : mieux(a, b); if (!c) return;
+      M.ans[id] = copie(c); if (c === b && JSON.stringify(a) !== JSON.stringify(b)) { pris++; const mid = (BYID[id] || {}).m; if (mid) deR[mid] = (deR[mid] || 0) + 1; }
+    });
+    M.nivM = Object.assign({}, loc.nivM || {}); M.essaiM = Object.assign({}, loc.essaiM || {}); M.plus = Object.assign({}, loc.plus || {});
+    D.MISSIONS.forEach(m => { const id = m.id; if (deR[id] && (R.nivM || {})[id] && !(loc.defi && socle[m.acts[0].id])) M.nivM[id] = R.nivM[id]; M.essaiM[id] = Math.max((loc.essaiM || {})[id] || 0, (R.essaiM || {})[id] || 0) || undefined; M.plus[id] = Math.max((loc.plus || {})[id] || 0, (R.plus || {})[id] || 0) || undefined; });
+    if (R.defi && !loc.defi) { M.defi = copie(R.defi); SOCLE.forEach(m => { M.nivM[m.id] = 3; }); pris++; }
+    const acc = x => x === true ? { 3: true, 4: true } : (x || {}); const ac = Object.assign({}, acc(loc.acces), acc(R.acces)); M.acces = Object.keys(ac).length ? ac : null; if (Object.keys(acc(R.acces)).some(k => !acc(loc.acces)[k])) pris++;
+    M.ouv = Object.assign({}, R.ouv || {}, loc.ouv || {}); const vus = {}; M.codes = (loc.codes || []).concat(R.codes || []).filter(c => { const k = c.c + '|' + c.m; if (vus[k]) return false; vus[k] = 1; return true; });
+    const evL = loc.ev || {}, evR = R.ev || {}; if ((evR.rendu && !evL.rendu) || (!evL.rendu && !Object.keys(evL.r || {}).length && Object.keys(evR.r || {}).length)) { M.ev = copie(evR); pris++; }
+    M.prolonge = Math.max(loc.prolonge || 0, R.prolonge || 0) || null; M.ailleurs = Math.max(loc.ailleurs || 0, R.ailleurs || 0) || undefined; if (R.debut && R.debut < loc.debut) M.debut = R.debut;
+    if (pris) { M.maj = new Date().toISOString(); M.dirty = true; } M.envM = D.MISSIONS.filter(m => etatMission(m, M).valide).map(m => m.id);
+    return { M, pris };
   }
   async function verifDistant() {
     if (!depot() || !S) return; const pour = S;
     try {
       const j = await appelDepot('a=reprise&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.mdp));
       if (S !== pour) return;
-      if (j && j.ok && j.data && j.data.ans && cle(j.data.pseudo) === pour.pseudo && (nbFaits(j.data) > nbFaits(pour) || (nbFaits(j.data) === nbFaits(pour) && j.data.maj && pour.maj && j.data.maj > pour.maj && !pour.dirty))) {
-        S = depuisRep(pour.pseudo, pour.mdp, j.data); S.envSig = sigEnv(); S.envLe = j.recu || null; store.set(kEleve(S.pseudo), S); render(true); toast(`Travail plus récent retrouvé (fait sur un autre appareil) : il a été repris.`);
+      if (j && j.ok && j.data && j.data.ans && cle(j.data.pseudo) === pour.pseudo) {
+        const f = fusion(pour, j.data);
+        if (f.pris > 0) { S = f.M; store.set(kEleve(S.pseudo), S); render(true); toast(`Travail fait sur un autre appareil retrouvé : il a été réuni avec celui de cet appareil.`); }
       }
     } catch (e) { /* hors connexion : on continue avec le travail local */ }
     planEnvoi(800);
   }
   const ans = id => S.ans[id] || (S.ans[id] = {});
   function exportObj() {
-    return { app: 'PROSPAUTO', format: 1, pseudo: S.pseudo, code: S.code, niveau: S.niv, debut: S.debut, exporteLe: new Date().toISOString(), maj: S.maj, nivM: Object.fromEntries(D.MISSIONS.map(m => [m.id, nv(m.id)])), codes: S.codes || [], essaiM: S.essaiM || {}, nivS: S.nivM || {}, plus: S.plus || {}, ouv: S.ouv || {}, prolonge: S.prolonge || null, acces: S.acces || null, defi: S.defi || null, ans: S.ans, ev: S.ev };
+    return { app: 'PROSPAUTO', format: 1, pseudo: S.pseudo, code: S.code, niveau: S.niv, debut: S.debut, exporteLe: new Date().toISOString(), maj: S.maj, nivM: Object.fromEntries(D.MISSIONS.map(m => [m.id, nv(m.id)])), codes: S.codes || [], essaiM: S.essaiM || {}, nivS: S.nivM || {}, plus: S.plus || {}, ouv: S.ouv || {}, prolonge: S.prolonge || null, acces: S.acces || null, defi: S.defi || null, ailleurs: S.ailleurs || null, ans: S.ans, ev: S.ev };
   }
   const nomFichier = (w, ext) => { const n = D.MISSIONS.filter(m => etatMission(m, w).valide).length; return 'prospauto_' + String(w.pseudo || 'eleve').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '_' + (n ? 'M' + n : 'debut') + '_' + new Date().toISOString().slice(0, 10) + '.' + ext; };
 
@@ -1359,17 +1381,17 @@ window.PA_DATA = (function () {
   const nv = mid => regE().niv || REG.nivM[mid] || REG.niveau || (S.nivM || {})[mid] || S.niv;
   const minTxt = () => REG.palier > 1 ? 'missions 1 à ' + REG.palier : 'mission 1';
   const palierAtteint = w => REG.palier > 0 && D.MISSIONS.slice(0, REG.palier).every(m => etatMission(m, w).valide);
-  const ferme = () => Date.now() > new Date(REG.echeance).getTime() && !palierAtteint(S) && !(S.prolonge && Date.now() < S.prolonge) && !(regE().delai && Date.now() < new Date(regE().delai).getTime());
+  const ferme = () => Date.now() > new Date(REG.echeance).getTime() && !palierAtteint(S) && !(S.ailleurs >= REG.palier) && !(S.prolonge && Date.now() < S.prolonge) && !(regE().delai && Date.now() < new Date(regE().delai).getTime());
   const echeanceTxt = () => { const d = new Date(REG.echeance); return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ').replace(' h 00', ' h'); };
   const aAcces = n => S.acces === true ? n <= 4 : !!((S.acces || {})[n] || (n === 4 && (S.acces || {})[3]));
   const porteFermee = m => !!REG.porte && m.n >= REG.porte && !aAcces(m.n) && !regE().ouvert && !((S.ouv || {}).tout || (S.ouv || {})[m.id]);
-  function missionOuverte(m) { if (porteFermee(m)) return false; if (m.n === 1 || !REG.ordre || regE().ouvert) return true; const o = S.ouv || {}; if (o.tout || o[m.id]) return true; return etatMission(D.MISSIONS[m.n - 2], S).valide; }
+  function missionOuverte(m) { if (porteFermee(m)) return false; if (m.n === 1 || !REG.ordre || regE().ouvert) return true; const o = S.ouv || {}; if (o.tout || o[m.id]) return true; if (S.ailleurs && m.n <= S.ailleurs + 1) return true; return etatMission(D.MISSIONS[m.n - 2], S).valide; }
   function lectureBloque(m, act) { if (!REG.lecture || act.type === 'doc' || act.type === 'lecture') return false; const l = m.acts.find(x => x.type === 'lecture'); return !!l && !estFait(l, S.ans[l.id]); }
   function vCode() {
     return `<form class="carte stack" data-form="code" autocomplete="off"><h3>Code du professeur</h3><p class="petit">Si votre professeur vous a donné un code (nouvel essai, ouverture d'une mission, changement de niveau, délai supplémentaire), saisissez-le ici.</p><div class="row"><input type="text" id="in-reglage" aria-label="Code du professeur" style="max-width:220px" placeholder="Code reçu"><button class="btn sec" type="submit">Valider le code</button></div><p class="err" role="alert"></p></form>`;
   }
   function vVerrou(m) {
-    if (porteFermee(m) && (!REG.ordre || etatMission(D.MISSIONS[m.n - 2], S).valide)) return `<div class="carte stack"><h2>${m.n === 3 ? 'Missions 3 et 4' : 'Mission ' + m.n} : code d'accès</h2><p>Bravo, vous avez validé la mission ${m.n - 1}. Pour ouvrir la mission ${m.n}, tapez dans la case ci-dessous le code d'accès donné par votre professeur, puis cliquez sur « Valider le code ».</p></div>${vCode()}`;
+    if (porteFermee(m) && (!REG.ordre || etatMission(D.MISSIONS[m.n - 2], S).valide || (S.ailleurs && m.n <= S.ailleurs + 1))) return `<div class="carte stack"><h2>${m.n === 3 ? 'Missions 3 et 4' : 'Mission ' + m.n} : code d'accès</h2><p>Bravo, vous avez validé la mission ${m.n - 1}. Pour ouvrir la mission ${m.n}, tapez dans la case ci-dessous le code d'accès donné par votre professeur, puis cliquez sur « Valider le code ».</p></div>${vCode()}`;
     return `<div class="carte stack"><h2>Mission verrouillée</h2><p>Validez d'abord la mission ${m.n - 1}. Votre professeur peut aussi ouvrir cette mission avec un code.</p><div class="row"><button class="btn" data-a="go" data-v="mission" data-m="m${m.n - 1}">Aller à la mission ${m.n - 1}</button></div></div>${vCode()}`;
   }
   function vFerme() {
@@ -1426,6 +1448,12 @@ window.PA_DATA = (function () {
   <div class="content"><div class="in">${ferme() && ['bord', 'mission', 'docs'].includes(UI.view) ? vFerme() : UI.view === 'bord' ? vBord() : UI.view === 'mission' && m ? (missionOuverte(m) ? vMission(m) : vVerrou(m)) : UI.view === 'eval' ? vEval() : UI.view === 'docs' ? vDocs() : vDossier()}</div></div>
 </div></div>`;
   }
+  function vAilleurs() {
+    if (!depot()) return '';
+    if (S.ailleurs) return D.MISSIONS.slice(0, S.ailleurs).every(m => etatMission(m, S).fini) ? '' : `<div class="carte stack"><h2>Travail fait sur un autre appareil</h2><p>Vous avez indiqué avoir déjà fait les missions 1 à ${S.ailleurs} sur un autre appareil. Continuez ici à partir de la mission ${S.ailleurs + 1} : <b>ne refaites pas</b> les missions déjà faites. Dès que vous rouvrirez l'application sur votre autre appareil, les deux travaux seront réunis automatiquement.</p></div>`;
+    if (Object.keys(S.ans || {}).some(k => S.ans[k] && (S.ans[k].v || S.ans[k].fin))) return '';
+    return `<div class="carte stack"><h2>Vous avez déjà travaillé sur un autre appareil ?</h2><p>Si votre travail est resté sur un ordinateur ou un téléphone que vous n'avez pas ici, indiquez jusqu'à quelle mission vous êtes allé(e). Vous continuerez ici à partir de la mission suivante, et les deux travaux seront réunis automatiquement quand vous rouvrirez l'application sur l'autre appareil. Votre professeur verra ce que vous avez indiqué.</p><div class="row"><select id="sel-ailleurs" aria-label="Dernière mission terminée sur l'autre appareil" style="max-width:260px">${D.MISSIONS.slice(0, 5).map(m => `<option value="${m.n}">J'ai terminé la mission ${m.n}</option>`).join('')}</select><button class="btn sec" data-a="ailleurs">Continuer ici à partir de la mission suivante</button></div><p class="petit">Si vous commencez seulement, ne touchez à rien ici et ouvrez la mission 1.</p></div>`;
+  }
   function vBareme() {
     const p = pointsDe(exportObj()); const socleOk = SOCLE.every(m => etatMission(m, S).valide);
     let etat = '';
@@ -1450,7 +1478,7 @@ window.PA_DATA = (function () {
   <div class="kpi"><b>${ag == null ? '—' : ag + ' %'}</b><span>réussite aux exercices corrigés automatiquement</span></div>
   <div class="kpi"><b>${S.ev.rendu ? 'Rendue' : 'À faire'}</b><span>${S.ev.rendu ? 'évaluation finale, notée par le professeur' : 'évaluation finale'}</span></div>
 </div>
-${vBareme()}
+${vAilleurs()}${vBareme()}
 <h2>Vos ordres de mission</h2>
 <div class="grid">${D.MISSIONS.map(m => { const p = progMission(m, S), e = etatMission(m, S); return `<article class="om ${m.prioritaire ? 'prio' : ''}"><p class="ref"><span>${om(m)}</span><span>${esc(m.duree.split(':')[0])}</span></p><h3>${esc(m.titre)}</h3><p class="petit">${esc(m.situation)}</p><div class="bas"><p class="petit"><b>À produire :</b> ${esc(m.production)}</p><div class="barre"><i style="width:${p.pct}%"></i></div><div class="row" style="justify-content:space-between"><span class="pill ${e.valide ? 'ok' : e.fini ? 'ko' : p.n ? 'or' : ''}">${e.valide ? 'Validée' : e.fini ? 'Non validée' : p.n ? p.n + ' / ' + p.t + ' activités' : missionOuverte(m) ? 'À commencer' : 'Verrouillée'}</span><button class="btn mini" data-a="go" data-v="mission" data-m="${m.id}">${p.n && p.pct < 100 ? 'Continuer' : p.pct === 100 ? 'Revoir' : 'Commencer'}</button></div></div></article>`; }).join('')}
   <article class="om prio"><p class="ref"><span>ÉVAL</span><span>${D.EVAL.duree}</span></p><h3>Évaluation finale sur 20</h3><p class="petit">Dix questions à choix multiples et quatre productions écrites. À réaliser quand le professeur le demande.</p><div class="bas"><div class="row" style="justify-content:space-between"><span class="pill ${S.ev.rendu ? 'ok' : ''}">${S.ev.rendu ? 'Rendue' : 'À faire'}</span><button class="btn mini" data-a="go" data-v="eval">Ouvrir</button></div></div></article>
@@ -1644,7 +1672,7 @@ ${Object.keys(D.DOCS).map(vDoc).join('')}`;
     return `${vImport()}
 <div class="kpis"><div class="kpi"><b>${ks.length}</b><span>travaux importés</span></div><div class="kpi"><b>${ks.length ? Math.round(ks.reduce((s, k) => s + progression(P.works[k]), 0) / ks.length) + ' %' : '—'}</b><span>progression moyenne</span></div><div class="kpi"><b>${rendus}</b><span>évaluations rendues</span></div><div class="kpi"><b>${moy == null ? '—' : fr(moy, 1) + ' / 20'}</b><span>moyenne des copies corrigées</span></div></div>
 ${(() => { const al = []; ks.forEach(k => D.MISSIONS.forEach(m => { const e = etatMission(m, P.works[k]); if (e.fini && !e.valide) al.push([P.works[k].pseudo, m.n, e]); })); return al.length ? `<div class="carte stack" style="border-color:var(--ko)"><h3>Alertes : ${al.length} mission(s) non validée(s)</h3><ul class="crit">${al.map(x => `<li><b>${esc(x[0])}</b>, mission ${x[1]} : ${x[2].pct} % de réussite (seuil ${x[2].seuil} %), ${x[2].essais} essai(s) utilisé(s). ${x[2].essais < 2 ? 'Un nouvel essai automatique lui est encore proposé.' : 'Bloqué : il attend un code de nouvel essai.'}</li>`).join('')}</ul><p class="petit">Pour débloquer un élève : onglet « Codes de réglage », réglage « Autoriser un nouvel essai », puis envoyez-lui le code.</p></div>` : ''; })()}
-${ks.length ? `<div class="carte"><div class="scroll"><table class="tb"><thead><tr><th>Pseudonyme</th><th>Niveau</th><th>Progression</th><th>Minimum</th>${D.MISSIONS.map(m => `<th>M${m.n}</th>`).join('')}<th>Exercices</th><th>QCM éval.</th><th>Note</th><th>Exporté le</th><th></th></tr></thead><tbody>${ks.map(k => { const w = P.works[k], n = noteDe(k), ag = autoGlobal(w); return `<tr><td><b>${esc(w.pseudo)}</b></td><td>${D.NIVEAUX[w.niveau] || '—'}</td><td class="num">${progression(w)} %</td><td>${REG.palier > 0 ? (palierAtteint(w) ? '<span class="pill ok">Atteint</span>' : '<span class="pill ko">Non atteint</span>') : '—'}</td>${D.MISSIONS.map(m => { const e = etatMission(m, w); return `<td>${e.valide ? `<span class="pill ok">Validée ${e.pct} %</span>` : e.fini ? `<span class="pill ko">Non validée ${e.pct} %</span>` : `<span class="petit">${progMission(m, w).pct} %</span>`}${(() => { const x = noteM(k, m); return x == null ? '' : '<br><b>' + fr(x) + ' / 20</b>'; })()}</td>`; }).join('')}<td class="num">${ag == null ? '—' : ag + ' %'}</td><td class="num">${n.rendu ? n.qcm + ' / 10' : '—'}</td><td class="num">${!n.rendu ? 'Non rendue' : n.complet ? '<b>' + fr(n.total) + ' / 20</b>' : 'À corriger'}</td><td>${dateFr(w.exporteLe)}</td><td><div class="row"><button class="btn mini" data-a="corriger" data-k="${esc(k)}">Corriger</button>${UI.confirm === 'ret:' + k ? `<button class="btn or mini" data-a="retirer" data-k="${esc(k)}">Confirmer</button>` : `<button class="btn sec mini" data-a="conf" data-c="ret:${esc(k)}">Retirer</button>`}</div></td></tr>`; }).join('')}</tbody></table></div><p class="petit" style="margin-top:.6rem">Minimum : ${REG.palier > 0 ? minTxt() + ' terminée(s)' : 'aucun minimum défini'}. M1 à M6 : mission validée ou non, taux de réussite aux exercices et note de mission sur 20 ; sinon, part des activités réalisées. Exercices : réussite aux exercices corrigés automatiquement, recalculée à partir des réponses importées.</p></div>` : `<div class="carte"><p><b>Aucun travail importé pour l'instant.</b> Demandez aux élèves de cliquer sur « Exporter mon travail » en fin de séance et de déposer leur fichier à l'endroit convenu, puis importez les fichiers ci-dessus.</p></div>`}`;
+${ks.length ? `<div class="carte"><div class="scroll"><table class="tb"><thead><tr><th>Pseudonyme</th><th>Niveau</th><th>Progression</th><th>Minimum</th>${D.MISSIONS.map(m => `<th>M${m.n}</th>`).join('')}<th>Exercices</th><th>QCM éval.</th><th>Note</th><th>Exporté le</th><th></th></tr></thead><tbody>${ks.map(k => { const w = P.works[k], n = noteDe(k), ag = autoGlobal(w); return `<tr><td><b>${esc(w.pseudo)}</b>${w.ailleurs ? '<br><span class="petit">déclare les missions 1 à ' + w.ailleurs + ' faites sur un autre appareil</span>' : ''}</td><td>${D.NIVEAUX[w.niveau] || '—'}</td><td class="num">${progression(w)} %</td><td>${REG.palier > 0 ? (palierAtteint(w) ? '<span class="pill ok">Atteint</span>' : '<span class="pill ko">Non atteint</span>') : '—'}</td>${D.MISSIONS.map(m => { const e = etatMission(m, w); return `<td>${e.valide ? `<span class="pill ok">Validée ${e.pct} %</span>` : e.fini ? `<span class="pill ko">Non validée ${e.pct} %</span>` : `<span class="petit">${progMission(m, w).pct} %</span>`}${(() => { const x = noteM(k, m); return x == null ? '' : '<br><b>' + fr(x) + ' / 20</b>'; })()}</td>`; }).join('')}<td class="num">${ag == null ? '—' : ag + ' %'}</td><td class="num">${n.rendu ? n.qcm + ' / 10' : '—'}</td><td class="num">${!n.rendu ? 'Non rendue' : n.complet ? '<b>' + fr(n.total) + ' / 20</b>' : 'À corriger'}</td><td>${dateFr(w.exporteLe)}</td><td><div class="row"><button class="btn mini" data-a="corriger" data-k="${esc(k)}">Corriger</button>${UI.confirm === 'ret:' + k ? `<button class="btn or mini" data-a="retirer" data-k="${esc(k)}">Confirmer</button>` : `<button class="btn sec mini" data-a="conf" data-c="ret:${esc(k)}">Retirer</button>`}</div></td></tr>`; }).join('')}</tbody></table></div><p class="petit" style="margin-top:.6rem">Minimum : ${REG.palier > 0 ? minTxt() + ' terminée(s)' : 'aucun minimum défini'}. M1 à M6 : mission validée ou non, taux de réussite aux exercices et note de mission sur 20 ; sinon, part des activités réalisées. Exercices : réussite aux exercices corrigés automatiquement, recalculée à partir des réponses importées.</p></div>` : `<div class="carte"><p><b>Aucun travail importé pour l'instant.</b> Demandez aux élèves de cliquer sur « Exporter mon travail » en fin de séance et de déposer leur fichier à l'endroit convenu, puis importez les fichiers ci-dessus.</p></div>`}`;
   }
   function pClasse() {
     const liste = (P.roster || '').split(/\n/).map(s => s.trim()).filter(Boolean);
@@ -1818,6 +1846,7 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     },
     vu(d) { const a = ans(d.id); if (!a.vu) { a.vu = true; sauver(true); setTimeout(render, 60); } },
     refaire(d) { const a = ans(d.id); if (!essaisLibres()) return; a.e = (a.e || 0) + 1; delete a.t; a.v = false; a.r = BYID[d.id].type === 'ordre' ? depart(BYID[d.id]) : {}; sauver(true); render(); },
+    ailleurs() { const n = +(($('#sel-ailleurs') || {}).value || 0); if (!n || S.ailleurs) return; S.ailleurs = n; sauver(true); render(true); toast(`C'est noté : continuez à partir de la mission ${n + 1}.`); },
     defi() {
       if (S.defi || !SOCLE.every(m => etatMission(m, S).valide)) return;
       const avant = pointsDe(exportObj()); S.defi = { debut: new Date().toISOString(), base: { pts: avant.p14 || 0, pct: avant.pct14 }, ok: SOCLE.map(m => m.id) };
@@ -2004,7 +2033,7 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
     }
   });
 
-  window.PA_TEST = { pointsDe, envoyer, sigEnv, noteMission, etatMission, reg: () => REG, sourcePage, qsDe, fabriquerCode, melange, score, depart, extraireJSON, appreciation, texte, dossierHTML, csv: () => csv(), etat: () => ({ S, P, UI }), setDL: d => { DL = d; } };
+  window.PA_TEST = { fusion, ferme, pointsDe, envoyer, sigEnv, noteMission, etatMission, reg: () => REG, sourcePage, qsDe, fabriquerCode, melange, score, depart, extraireJSON, appreciation, texte, dossierHTML, csv: () => csv(), etat: () => ({ S, P, UI }), setDL: d => { DL = d; } };
   const s0 = sess.get();
   if (s0 && s0.p) { const anc = store.get(kEleve(s0.p)); if (anc && anc.pseudo) { S = anc; S.ans = S.ans || {}; S.ev = S.ev || {}; UI.mode = 'eleve'; UI.view = s0.v || 'bord'; UI.mid = s0.m || null; UI.ai = s0.ai || 0; } }
   else if (s0 && s0.prof) { P = store.get(K_PROF) || {}; P.works = P.works || {}; P.grades = P.grades || {}; P.roster = P.roster || ''; if (P.show == null) P.show = true; UI.mode = 'prof'; UI.ptab = s0.t || 'bord'; }
