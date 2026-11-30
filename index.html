@@ -209,6 +209,7 @@ window.PA_DATA = (function () {
   const CODE_PROF = 'ATELIER-4B';
   const CODE_EVAL = 'EXAMEN-26';
   const CODE_SUITE = 'SUITE-26';
+  const CODE_RAZ = 'OUBLI-2026';
   const DEPOT = 'https://script.google.com/macros/s/AKfycbx-I7fN9oQWGZfXrAvl7bETQoZ_79AkmK5l6JPfbzZWwnjfVJ-eiwjxKDlZJ4eCR4xN/exec';
   const CODES_M = { 3: { 2: 'SUITE-26' }, 5: { 1: 'CAPOT-57', 2: 'VIRAGE-73', 3: 'RALLYE-84' }, 6: { 1: 'PHARE-29', 2: 'SPRINT-91', 3: 'PODIUM-16' } };
   const NIVEAUX = { 1: 'Renforcement', 2: 'Standard', 3: 'Approfondissement' };
@@ -1022,7 +1023,7 @@ window.PA_DATA = (function () {
     m6: [`Une campagne en sept étapes : objectif, cible, prospects, canaux, message, planning, indicateurs.`, `Message commercial : une accroche, un bénéfice client, un appel à l'action.`, `Indicateurs : prospects identifiés, contacts réalisés, rendez-vous, propositions commerciales, nouveaux clients.`, `Taux de transformation = nouveaux clients ÷ contacts réalisés × 100. Exemple : 4 ÷ 50 × 100 = 8 %.`, `On ajuste le plan en fonction des résultats.`]
   };
   const REGLAGES = Object.assign({ v: 1, echeance: ECHEANCE, essais: 1, ordre: false, blocage: false, lecture: true, niveau: 0, nivM: { m4: 3, m5: 3, m6: 3 }, evalOuverte: false, palier: 2, seuil: 70, seuilM: { m1: 65, m2: 65 }, aideStandard: false, porte: 3, eleves: {} }, window.PA_REGLAGES_TEST || {});
-  return { FICHES, REGLAGES, ECHEANCE, SECRET, CODES, CODE_PROF, CODE_EVAL, CODE_SUITE, DEPOT, CODES_M, NIVEAUX, LIENS, DOCS, MISSIONS, EVAL, BANQUE };
+  return { FICHES, REGLAGES, ECHEANCE, SECRET, CODES, CODE_PROF, CODE_EVAL, CODE_SUITE, CODE_RAZ, DEPOT, CODES_M, NIVEAUX, LIENS, DOCS, MISSIONS, EVAL, BANQUE };
 })();
 
 </script>
@@ -1196,10 +1197,10 @@ window.PA_DATA = (function () {
   async function envoyer(manuel) {
     if (!depot() || !S) return; if (envEnCours) { if (manuel) toast(`Envoi déjà en cours…`); return; }
     envEnCours = true; const pour = S, sig = sigEnv(), o = exportObj(); let err = '';
-    const corps = JSON.stringify({ a: 'depot', pseudo: pour.pseudo, h: pour.mdp, maj: pour.maj || o.exporteLe, nb: nbFaits(pour), data: o });
+    const corps = JSON.stringify({ a: 'depot', pseudo: pour.pseudo, h: pour.srv || pour.mdp, maj: pour.maj || o.exporteLe, nb: nbFaits(pour), data: o });
     try { const j = await appelDepot('', corps); if (!j || !j.ok) err = (j && j.err) || 'refus'; }
     catch (e) {
-      try { await window.fetch(depot(), { method: 'POST', mode: 'no-cors', body: corps }); const j = await appelDepot('a=etat&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.mdp)); if (!j || !j.ok || !(j.nb >= nbFaits(pour))) err = (j && j.err) || 'reseau'; }
+      try { await window.fetch(depot(), { method: 'POST', mode: 'no-cors', body: corps }); const j = await appelDepot('a=etat&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.srv || pour.mdp)); if (!j || !j.ok || !(j.nb >= nbFaits(pour))) err = (j && j.err) || 'reseau'; }
       catch (e2) { err = 'reseau'; }
     }
     envEnCours = false;
@@ -1241,7 +1242,7 @@ window.PA_DATA = (function () {
   async function verifDistant() {
     if (!depot() || !S) return; const pour = S;
     try {
-      const j = await appelDepot('a=reprise&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.mdp));
+      const j = await appelDepot('a=reprise&pseudo=' + encodeURIComponent(pour.pseudo) + '&h=' + encodeURIComponent(pour.srv || pour.mdp));
       if (S !== pour) return;
       if (j && j.ok && j.data && j.data.ans && cle(j.data.pseudo) === pour.pseudo) {
         const f = fusion(pour, j.data);
@@ -1987,7 +1988,7 @@ ${g.length ? `<div class="carte stack"><h3>Codes générés</h3><div class="scro
       const code = norm($('#in-code').value), pseudo = cle($('#in-pseudo').value), mdp = $('#in-mdp').value.trim(); const err = $('#err-eleve');
       if (!/^[^.]+\.[^.]+$/.test(pseudo)) { err.textContent = `Écrivez votre nom, un point, puis la première lettre de votre prénom. Exemple : dupont.l`; return; }
       const anc = store.get(kEleve(pseudo));
-      if (anc && anc.pseudo && norm(mdp) === D.CODE_PROF) { delete anc.mdp; store.set(kEleve(pseudo), anc); $('#in-mdp').value = ''; err.textContent = `Mot de passe réinitialisé. Choisissez maintenant un nouveau mot de passe à 4 chiffres.`; return; }
+      if (anc && anc.pseudo && (norm(mdp) === D.CODE_PROF || norm(mdp) === D.CODE_RAZ)) { if (anc.mdp) anc.srv = anc.srv || anc.mdp; delete anc.mdp; store.set(kEleve(pseudo), anc); $('#in-mdp').value = ''; err.textContent = `Mot de passe réinitialisé. Choisissez maintenant un nouveau mot de passe à 4 chiffres.`; return; }
       if (!/^\d{4}$/.test(mdp)) { err.textContent = `Le mot de passe doit contenir exactement 4 chiffres.`; return; }
       if (code && !D.CODES[code]) { err.textContent = `Code de niveau incorrect. Laissez cette case vide si le professeur ne vous a pas donné de code.`; return; }
       let rep = null, info = '';
