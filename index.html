@@ -938,7 +938,7 @@ window.PA_DATA = (function () {
 
 
   /* ---------- Réglages : échéance, secret des codes ---------- */
-  const ECHEANCE = '2026-11-30T19:00:00+01:00';
+  const ECHEANCE = '2026-12-01T10:00:00+01:00';
   const SECRET = 'AP&S-4B-prospection-26';
 
   /* ---------- Lectures professionnelles obligatoires ---------- */
@@ -1021,7 +1021,7 @@ window.PA_DATA = (function () {
     m5: [`Une IA peut aider à préparer un premier jet. Elle peut aussi inventer des faits.`, `Jamais de nom de client réel, de numéro de téléphone, de plaque, de facture ou de donnée confidentielle dans une IA publique non autorisée.`, `Bonne consigne : rôle, contexte, tâche, contraintes, format.`, `Avant d'envoyer : vérifier chaque fait, supprimer ce qui n'est pas prouvé, relire.`, `Contrôle humain : celui qui envoie le message en est responsable.`],
     m6: [`Une campagne en sept étapes : objectif, cible, prospects, canaux, message, planning, indicateurs.`, `Message commercial : une accroche, un bénéfice client, un appel à l'action.`, `Indicateurs : prospects identifiés, contacts réalisés, rendez-vous, propositions commerciales, nouveaux clients.`, `Taux de transformation = nouveaux clients ÷ contacts réalisés × 100. Exemple : 4 ÷ 50 × 100 = 8 %.`, `On ajuste le plan en fonction des résultats.`]
   };
-  const REGLAGES = { v: 1, echeance: ECHEANCE, essais: 1, ordre: true, lecture: true, niveau: 0, nivM: {}, evalOuverte: false, palier: 2, seuil: 70, seuilM: { m1: 65, m2: 65 }, aideStandard: false, porte: 3, eleves: {} };
+  const REGLAGES = Object.assign({ v: 1, echeance: ECHEANCE, essais: 1, ordre: false, blocage: false, lecture: true, niveau: 0, nivM: {}, evalOuverte: false, palier: 2, seuil: 70, seuilM: { m1: 65, m2: 65 }, aideStandard: false, porte: 3, eleves: {} }, window.PA_REGLAGES_TEST || {});
   return { FICHES, REGLAGES, ECHEANCE, SECRET, CODES, CODE_PROF, CODE_EVAL, CODE_SUITE, DEPOT, CODES_M, NIVEAUX, LIENS, DOCS, MISSIONS, EVAL, BANQUE };
 })();
 
@@ -1381,7 +1381,7 @@ window.PA_DATA = (function () {
   const nv = mid => regE().niv || REG.nivM[mid] || REG.niveau || (S.nivM || {})[mid] || S.niv;
   const minTxt = () => REG.palier > 1 ? 'missions 1 à ' + REG.palier : 'mission 1';
   const palierAtteint = w => REG.palier > 0 && D.MISSIONS.slice(0, REG.palier).every(m => etatMission(m, w).valide);
-  const ferme = () => Date.now() > new Date(REG.echeance).getTime() && !palierAtteint(S) && !(S.ailleurs >= REG.palier) && !(S.prolonge && Date.now() < S.prolonge) && !(regE().delai && Date.now() < new Date(regE().delai).getTime());
+  const ferme = () => !!REG.blocage && Date.now() > new Date(REG.echeance).getTime() && !palierAtteint(S) && !(S.ailleurs >= REG.palier) && !(S.prolonge && Date.now() < S.prolonge) && !(regE().delai && Date.now() < new Date(regE().delai).getTime());
   const echeanceTxt = () => { const d = new Date(REG.echeance); return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', ' h ').replace(' h 00', ' h'); };
   const aAcces = n => S.acces === true ? n <= 4 : !!((S.acces || {})[n] || (n === 4 && (S.acces || {})[3]));
   const porteFermee = m => !!REG.porte && m.n >= REG.porte && !aAcces(m.n) && !regE().ouvert && !((S.ouv || {}).tout || (S.ouv || {})[m.id]);
@@ -1449,7 +1449,7 @@ window.PA_DATA = (function () {
 </div></div>`;
   }
   function vAilleurs() {
-    if (!depot()) return '';
+    if (!depot() || !REG.ordre) return '';
     if (S.ailleurs) return D.MISSIONS.slice(0, S.ailleurs).every(m => etatMission(m, S).fini) ? '' : `<div class="carte stack"><h2>Travail fait sur un autre appareil</h2><p>Vous avez indiqué avoir déjà fait les missions 1 à ${S.ailleurs} sur un autre appareil. Continuez ici à partir de la mission ${S.ailleurs + 1} : <b>ne refaites pas</b> les missions déjà faites. Dès que vous rouvrirez l'application sur votre autre appareil, les deux travaux seront réunis automatiquement.</p></div>`;
     if (Object.keys(S.ans || {}).some(k => S.ans[k] && (S.ans[k].v || S.ans[k].fin))) return '';
     return `<div class="carte stack"><h2>Vous avez déjà travaillé sur un autre appareil ?</h2><p>Si votre travail est resté sur un ordinateur ou un téléphone que vous n'avez pas ici, indiquez jusqu'à quelle mission vous êtes allé(e). Vous continuerez ici à partir de la mission suivante, et les deux travaux seront réunis automatiquement quand vous rouvrirez l'application sur l'autre appareil. Votre professeur verra ce que vous avez indiqué.</p><div class="row"><select id="sel-ailleurs" aria-label="Dernière mission terminée sur l'autre appareil" style="max-width:260px">${D.MISSIONS.slice(0, 5).map(m => `<option value="${m.n}">J'ai terminé la mission ${m.n}</option>`).join('')}</select><button class="btn sec" data-a="ailleurs">Continuer ici à partir de la mission suivante</button></div><p class="petit">Si vous commencez seulement, ne touchez à rien ici et ouvrez la mission 1.</p></div>`;
